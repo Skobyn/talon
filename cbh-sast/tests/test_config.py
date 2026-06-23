@@ -19,3 +19,14 @@ def test_reads_yaml_subset(tmp_path):
     assert cfg.gate_severity == "critical"
     assert cfg.sinks["workitems"] is True
     assert "vendor/" in cfg.paths_exclude
+
+def test_scheduled_env_forces_diff_mode(tmp_path):
+    cfg = load_config(str(tmp_path), is_pr=False, env={"CBH_SCHEDULED": "1"})
+    assert cfg.mode == "diff"
+
+def test_sarif_and_summary_always_forced_on(tmp_path):
+    (tmp_path / ".cbh-sast.yml").write_text(
+        "sinks:\n  sarif: false\n  summary: false\n")
+    cfg = load_config(str(tmp_path), is_pr=False, env={})
+    assert cfg.sinks["sarif"] is True
+    assert cfg.sinks["summary"] is True

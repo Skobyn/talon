@@ -114,6 +114,11 @@ def _parse_yaml_subset(text: str) -> dict:
                         children_scalars[ck.strip()] = _parse_scalar(cv.strip())
                     i += 1
 
+                if children_list and children_scalars:
+                    raise ValueError(
+                        f"Mixed-content block for key {key!r}: a block may not "
+                        f"contain both list items and key/value scalars."
+                    )
                 if children_list:
                     result[key] = children_list
                 elif children_scalars:
@@ -150,10 +155,15 @@ def load_config(repo_root: str, *, is_pr: bool, env: dict) -> Config:
     # mode
     mode = "diff" if is_pr or env.get("CBH_SCHEDULED") == "1" else "full"
 
+    # Coerce scalar values to single-element lists for list-typed fields so
+    # downstream code never iterates the characters of a bare string.
+    def _as_list(v):
+        return v if isinstance(v, list) else [v]
+
     return Config(
-        paths_include=file_data.get("paths_include", ["**"]),
-        paths_exclude=file_data.get("paths_exclude", []),
-        languages=file_data.get("languages", []),
+        paths_include=_as_list(file_data.get("paths_include", ["**"])),
+        paths_exclude=_as_list(file_data.get("paths_exclude", [])),
+        languages=_as_list(file_data.get("languages", [])),
         gate_severity=str(file_data.get("gate_severity", "high")),
         sinks=sinks,
         mode=mode,
