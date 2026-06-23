@@ -1,0 +1,421 @@
+"""engine.py — cbh-sast SAST orchestration engine.
+
+Deterministic phases:
+  enumerate surface -> rank by CLASS_WEIGHT -> hunt (parallel) ->
+  validate (adversarial) -> assemble + fingerprint + dedup vs baseline -> gate
+
+Usage (library):
+    from engine.config import load_config
+    from engine.engine import Engine
+    cfg = load_config(repo_root, is_pr=False, env={})
+    report = Engine(cfg, repo_root, mock=False).run()
+
+Usage (CLI):
+    python -m engine.cli --repo /path/to/repo --mock
+"""
+from __future__ import annotations
+
+import os
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from typing import Any
+
+from engine.config import Config, load_config
+from engine.scope import PathScope
+from engine.code_surface import enumerate_surface, changed_files_for_diff
+from engine.agent import run_agent, extract_json
+from engine import skill_map as SM
+from engine.fingerprint import fingerprint
+from engine.state import State
+
+# ---------------------------------------------------------------------------
+# Priority ranking table (copied from DAST engine/engine.py CLASS_WEIGHT)
+# Higher = tested first.
+# ---------------------------------------------------------------------------
+CLASS_WEIGHT: dict[str, int] = {
+    "rce": 100,
+    "sqli": 90,
+    "ssrf": 85,
+    "auth-bypass": 85,
+    "idor": 80,
+    "deserialization": 88,
+    "xxe": 75,
+    "ssti": 88,
+    "lfi": 78,
+    "llm-ai": 70,
+    "graphql": 65,
+    "open-redirect": 40,
+    "xss": 55,
+    "cors": 45,
+    "csrf": 50,
+    "info-leak": 30,
+    "secret": 30,
+}
+
+# ---------------------------------------------------------------------------
+# Severity helpers
+# ---------------------------------------------------------------------------
+_SEV_RANK: dict[str, int] = {
+    "info": 0,
+    "low": 1,
+    "medium": 2,
+    "high": 3,
+    "critical": 4,
+}
+
+
+def _sev_rank(severity: str) -> int:
+    """Return numeric rank for a severity string (case-insensitive)."""
+    return _SEV_RANK.get((severity or "").lower(), 0)
+
+
+def _gate_severity_met(finding_sev: str, gate_sev: str) -> bool:
+    """Return True when finding_sev is >= gate_sev in the severity ordering.
+
+    gate_sev default is "high", meaning high AND critical both trip the gate.
+    """
+    return _sev_rank(finding_sev) >= _sev_rank(gate_sev)
+
+
+# ---------------------------------------------------------------------------
+# Mock fixtures — used when mock=True; keyed on (file_basename, vuln_class).
+# Design mirrors DAST engine/engine.py MOCK_HUNT / MOCK_VALIDATE.
+# An rce unit on any file → hunt says vulnerable/high → validate confirms.
+# ---------------------------------------------------------------------------
+MOCK_HUNT: dict[tuple[str, str], dict] = {
+    ("app.py", "rce"): {
+        "vulnerable": True,
+        "severity": "high",
+        "evidence": "eval(x) executes arbitrary user-controlled code",
+        "rule": "rce/eval",
+    },
+}
+
+MOCK_VALIDATE: dict[tuple[str, str], dict] = {
+    ("app.py", "rce"): {
+        "real": True,
+        "severity": "high",
+        "reason": "confirmed: eval() on a variable allows arbitrary code execution",
+    },
+}
+
+
+# ---------------------------------------------------------------------------
+# Engine
+# ---------------------------------------------------------------------------
+
+Report = dict[str, Any]
+
+
+class Engine:
+    """SAST orchestration engine.
+
+    Parameters
+    ----------
+    cfg:
+        Config dataclass produced by load_config().
+    repo_root:
+        Absolute path to the repository root to scan.
+    mock:
+        When True, skip real agent calls and use MOCK_HUNT / MOCK_VALIDATE
+        fixtures so the flow is fully deterministic and offline.
+    baseline_path:
+        Optional path to the JSON baseline file for State dedup.
+        Defaults to <repo_root>/.cbh-sast-baseline.json.
+    """
+
+    def __init__(
+        self,
+        cfg: Config,
+        repo_root: str,
+        *,
+        mock: bool = False,
+        baseline_path: str | None = None,
+    ) -> None:
+        self.cfg = cfg
+        self.repo_root = repo_root
+        self.mock = mock
+        self.parallel = max(1, cfg.parallel)
+        # For test injection: if set, overrides the changed_files lookup in diff mode.
+        self._changed_files_override: list[str] | None = None
+
+        bp = baseline_path or os.path.join(repo_root, ".cbh-sast-baseline.json")
+        self._state = State(bp)
+        self._state.load()
+
+    # ------------------------------------------------------------------
+    # Phase 1: enumerate surface
+    # ------------------------------------------------------------------
+
+    def _enumerate(self) -> list[dict]:
+        """Return the list of WorkUnits for this run."""
+        scope = PathScope(self.cfg.paths_include, self.cfg.paths_exclude)
+
+        changed_files: list[str] | None = None
+        if self.cfg.mode == "diff":
+            if self._changed_files_override is not None:
+                changed_files = self._changed_files_override
+            else:
+                changed_files = changed_files_for_diff(self.repo_root, "HEAD~1")
+
+        return enumerate_surface(
+            self.repo_root,
+            scope,
+            changed_files=changed_files,
+            log=self._log,
+        )
+
+    # ------------------------------------------------------------------
+    # Phase 2: rank
+    # ------------------------------------------------------------------
+
+    def _rank(self, units: list[dict]) -> list[dict]:
+        """Sort WorkUnits by CLASS_WEIGHT descending (highest priority first)."""
+        return sorted(
+            units,
+            key=lambda u: CLASS_WEIGHT.get(u.get("vuln_class", ""), 20),
+            reverse=True,
+        )
+
+    # ------------------------------------------------------------------
+    # Phase 3: hunt (parallel)
+    # ------------------------------------------------------------------
+
+    def _hunt_agent(self, unit: dict) -> dict:
+        """Run a hunt agent for one WorkUnit; return verdict dict.
+
+        In mock mode: look up MOCK_HUNT by (file_basename, vuln_class).
+        In live mode: build a skill-grounded prompt and call run_agent().
+        """
+        basename = os.path.basename(unit.get("file", ""))
+        vuln_class = unit.get("vuln_class", "")
+
+        if self.mock:
+            return MOCK_HUNT.get((basename, vuln_class), {"vulnerable": False})
+
+        skills = SM.skills_for(vuln_class)
+        task = (
+            f"Read {unit['file']} around line {unit['line']}; "
+            f"apply the methodology of {', '.join(skills)}; "
+            f"only claim a finding you can prove from the source; "
+            f"end with a fenced JSON block "
+            '`{"vulnerable": bool, "severity": "info|low|medium|high|critical", '
+            '"evidence": "<proof>", "rule": "<rule-id>"}`.'
+        )
+        r = run_agent(task, model=self.cfg.model)
+        if r.get("error"):
+            self._log(f"hunt agent error ({unit.get('file')}): {r['error']}")
+            return {"vulnerable": False}
+        return extract_json(r["result"]) or {"vulnerable": False}
+
+    # ------------------------------------------------------------------
+    # Phase 4: validate (adversarial)
+    # ------------------------------------------------------------------
+
+    def _validate_agent(self, candidate: dict) -> dict:
+        """Adversarially re-read a candidate finding; default to NOT vulnerable.
+
+        In mock mode: look up MOCK_VALIDATE by (file_basename, vuln_class).
+        In live mode: run a skeptical re-read agent.
+        """
+        basename = os.path.basename(candidate.get("file", ""))
+        vuln_class = candidate.get("vuln_class", "")
+
+        if self.mock:
+            return MOCK_VALIDATE.get((basename, vuln_class), {"real": False, "reason": "mock-default"})
+
+        task = (
+            f"Adversarially verify a claimed finding (be skeptical — default to false positive if unproven). "
+            f"Claim: {vuln_class} at {candidate['file']} line {candidate.get('line', '?')}. "
+            f"Reported evidence: {str(candidate.get('evidence', ''))[:400]}. "
+            f"Independently re-read the source. Is the exploit path demonstrable from the source alone? "
+            f"End with a fenced JSON block "
+            '`{"real": bool, "severity": "info|low|medium|high|critical", "reason": "<why>"}`.'
+        )
+        r = run_agent(task, model=self.cfg.model)
+        if r.get("error"):
+            self._log(f"validate agent error: {r['error']}")
+            return {"real": False, "reason": f"verify error: {r['error']}"}
+        return extract_json(r["result"]) or {"real": False, "reason": "no verdict"}
+
+    # ------------------------------------------------------------------
+    # Parallel runner (adapted from DAST engine/engine.py _run_parallel)
+    # ------------------------------------------------------------------
+
+    def _run_parallel(self, fn, items: list) -> list[tuple]:
+        """Run fn(item) across self.parallel workers; return [(item, result), ...].
+
+        Workers perform only the slow agent call — no state mutation inside fn.
+        The caller serializes all state writes so there is no race on shared state.
+        """
+        results: list[tuple] = []
+        if self.parallel <= 1 or len(items) <= 1:
+            for it in items:
+                results.append((it, fn(it)))
+            return results
+
+        with ThreadPoolExecutor(max_workers=self.parallel) as ex:
+            futs = {ex.submit(fn, it): it for it in items}
+            for fut in as_completed(futs):
+                it = futs[fut]
+                try:
+                    results.append((it, fut.result()))
+                except Exception as e:
+                    self._log(f"worker error on {it.get('file')}: {e}")
+                    results.append((it, {}))
+        return results
+
+    # ------------------------------------------------------------------
+    # Phase 5: assemble, fingerprint, dedup
+    # ------------------------------------------------------------------
+
+    def _assemble_and_dedup(
+        self,
+        units: list[dict],
+        hunt_results: list[tuple],
+        validate_results: dict,
+    ) -> tuple[list[dict], list[dict]]:
+        """Build confirmed findings list and new-findings list.
+
+        Returns
+        -------
+        (confirmed, new) where:
+          confirmed — all validated real findings (with fingerprint field added)
+          new       — subset that are new vs the baseline State
+        """
+        confirmed: list[dict] = []
+        new: list[dict] = []
+
+        for unit, hunt_verdict in hunt_results:
+            if not hunt_verdict.get("vulnerable"):
+                continue
+            val_verdict = validate_results.get(id(unit), {"real": False, "reason": "not validated"})
+            if not val_verdict.get("real"):
+                continue
+
+            severity = val_verdict.get("severity") or hunt_verdict.get("severity") or "medium"
+            finding: dict = {
+                "file": unit.get("file", ""),
+                "line": unit.get("line", 0),
+                "vuln_class": unit.get("vuln_class", ""),
+                "rule": hunt_verdict.get("rule", ""),
+                "snippet": unit.get("snippet", ""),
+                "severity": severity,
+                "evidence": hunt_verdict.get("evidence", ""),
+                "fingerprint": fingerprint({
+                    "file": unit.get("file", ""),
+                    "vuln_class": unit.get("vuln_class", ""),
+                    "rule": hunt_verdict.get("rule", ""),
+                    "snippet": unit.get("snippet", ""),
+                }),
+            }
+            confirmed.append(finding)
+            if self._state.is_new(finding):
+                new.append(finding)
+                self._state.add(finding)
+
+        return confirmed, new
+
+    # ------------------------------------------------------------------
+    # Phase 6: gate
+    # ------------------------------------------------------------------
+
+    def _gate(self, new: list[dict]) -> bool:
+        """Return True when any new finding meets or exceeds gate_severity."""
+        return any(
+            _gate_severity_met(f.get("severity", ""), self.cfg.gate_severity)
+            for f in new
+        )
+
+    # ------------------------------------------------------------------
+    # Sink wiring stub (Tasks 8 / 9 slot in here)
+    # ------------------------------------------------------------------
+
+    def _write_sinks(self, report: Report) -> None:
+        """TODO(Task 8/9): write SARIF / summary / work-item / PR-comment sinks.
+
+        The sink modules are not built yet.  When Task 8 (sinks) lands, import
+        them here behind the guard below and route the report dict to each
+        enabled sink.  The guard ensures this file compiles and runs cleanly
+        even when the sink modules are absent.
+
+        Example wiring (do NOT uncomment until Task 8 lands):
+        -------------------------------------------------------
+        # if self.cfg.sinks.get("sarif"):
+        #     from engine.sinks import sarif as sarif_sink
+        #     sarif_sink.write(report, self.repo_root)
+        # if self.cfg.sinks.get("summary"):
+        #     from engine.sinks import summary as summary_sink
+        #     summary_sink.write(report, self.repo_root)
+        # if self.cfg.sinks.get("workitems"):
+        #     from engine.sinks import workitems as wi_sink
+        #     wi_sink.write(report, self.repo_root)
+        # if self.cfg.sinks.get("pr_comments"):
+        #     from engine.sinks import pr_comments as pr_sink
+        #     pr_sink.write(report, self.repo_root)
+        """
+
+    # ------------------------------------------------------------------
+    # Logging
+    # ------------------------------------------------------------------
+
+    def _log(self, msg: str) -> None:
+        print(f"[cbh-sast] {msg}")
+
+    # ------------------------------------------------------------------
+    # Public: run()
+    # ------------------------------------------------------------------
+
+    def run(self) -> Report:
+        """Execute all phases and return the Report dict.
+
+        Report schema:
+            {
+                "surface":     int,          # total work units enumerated
+                "tested":      int,          # units sent to hunt agents (capped by max_hunts)
+                "confirmed":   list[dict],   # validated findings with fingerprint
+                "new":         list[dict],   # confirmed findings new vs baseline
+                "gate_failed": bool,         # True when a new high/critical finding exists
+            }
+        """
+        # --- Phase 1: enumerate ---
+        units = self._enumerate()
+        surface_count = len(units)
+        self._log(f"surface: {surface_count} work unit(s)")
+
+        # --- Phase 2: rank ---
+        units = self._rank(units)
+
+        # --- Phase 3: hunt (cap by max_hunts) ---
+        to_hunt = units[: self.cfg.max_hunts]
+        self._log(f"hunting {len(to_hunt)} / {surface_count} unit(s) (max_hunts={self.cfg.max_hunts})")
+        hunt_pairs = self._run_parallel(self._hunt_agent, to_hunt)
+
+        # --- Phase 4: validate candidates ---
+        candidates = [(unit, hv) for unit, hv in hunt_pairs if hv.get("vulnerable")]
+        self._log(f"validating {len(candidates)} candidate(s)")
+
+        # Build a temporary map keyed on id(unit) for O(1) validate lookup
+        validate_map: dict[int, dict] = {}
+        if candidates:
+            candidate_units = [unit for unit, _ in candidates]
+            val_pairs = self._run_parallel(self._validate_agent, candidate_units)
+            for unit, vv in val_pairs:
+                validate_map[id(unit)] = vv
+
+        # --- Phase 5: assemble + dedup ---
+        confirmed, new = self._assemble_and_dedup(to_hunt, hunt_pairs, validate_map)
+        self._log(f"confirmed={len(confirmed)} new={len(new)}")
+
+        # --- Phase 6: gate ---
+        gate_failed = self._gate(new)
+        if gate_failed:
+            self._log(f"GATE FAILED: {len(new)} new finding(s) at/above {self.cfg.gate_severity!r}")
+
+        report: Report = {
+            "surface": surface_count,
+            "tested": len(to_hunt),
+            "confirmed": confirmed,
+            "new": new,
+            "gate_failed": gate_failed,
+        }
+        return report
