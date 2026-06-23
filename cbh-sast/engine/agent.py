@@ -2,18 +2,23 @@
 """
 agent.py — the cbh-sast LLM dispatch.
 
-Read-only dispatch: agents get filesystem read + ripgrep + jq only.
-No network, no MCP, no Burp. Security-critical: hunt/validate agents
-must be unable to exfiltrate data or touch the network.
+Read-only dispatch: agents get filesystem read + native grep/glob only.
+No Bash, no network, no MCP, no Burp. Security-critical: hunt/validate
+agents must be unable to exfiltrate data, run shells, or touch the network.
 """
 import json
 import re
 import subprocess
 import time
 
-# Read-only allowed tools: filesystem reads, ripgrep, jq.
-# NO mcp__burp__*, NO Bash(curl:*), NO Bash(python3:*), NO Bash(openssl:*).
-ALLOWED_TOOLS = "Read Grep Glob Bash(rg:*) Bash(jq:*)"
+# Read-only allowed tools: filesystem reads + native Grep/Glob ONLY. NO Bash.
+# Bash(rg:*) is an RCE escape under bypassPermissions (rg --pre <cmd> runs an
+# arbitrary command) and Bash(jq:*) is likewise an unconstrained shell. Native
+# Grep is ripgrep without the --pre escape; Glob covers file discovery;
+# deterministic rg enumeration runs in Python (code_surface); the agent's JSON
+# verdict is parsed in Python, so it never needs jq or a shell.
+# NO mcp__*, NO Bash(curl:*)/network tools, NO Bash of any kind.
+ALLOWED_TOOLS = "Read Grep Glob"
 
 
 def _build_cmd(task, *, model, max_turns=40):
