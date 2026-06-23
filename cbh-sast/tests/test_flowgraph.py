@@ -24,3 +24,23 @@ def test_reachable_respects_depth_and_returns_path():
     assert fg.reachable(graph, "a", "c", 1) is None
     # unknown node
     assert fg.reachable(graph, "a", "z", 3) is None
+
+
+def test_pair_sources_sinks_builds_flowunits():
+    sources = [{"kind": "http-param", "file": "/r/handler.py", "line": 3, "snippet": "request.args"}]
+    sinks = [
+        {"vuln_class": "sqli", "file": "/r/db.py", "line": 9, "snippet": "execute(q)"},
+        {"vuln_class": "rce", "file": "/r/island.py", "line": 1, "snippet": "eval(x)"},
+    ]
+    graph = {"/r/handler.py": {"/r/db.py"}, "/r/db.py": set(), "/r/island.py": set()}
+
+    flows = fg.pair_sources_sinks(sources, sinks, graph, max_depth=3)
+
+    assert len(flows) == 1  # island.py is unreachable -> no flow
+    f = flows[0]
+    assert f["vuln_class"] == "sqli"
+    assert f["source"]["kind"] == "http-param"
+    assert f["sink"]["file"] == "/r/db.py"
+    assert f["candidate_files"] == ["/r/handler.py", "/r/db.py"]
+    assert f["path_len"] == 1
+    assert "rule" not in f["sink"]

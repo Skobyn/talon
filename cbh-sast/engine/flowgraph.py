@@ -60,3 +60,38 @@ def reachable(
             visited.add(nb)
             queue.append(new_path)
     return None
+
+
+def pair_sources_sinks(
+    sources: list[dict],
+    sinks: list[dict],
+    graph: dict[str, set[str]],
+    max_depth: int,
+) -> list[dict]:
+    """Pair every source with every sink it can reach into FlowUnit dicts."""
+    flows: list[dict] = []
+    for sink in sinks:
+        for src in sources:
+            if src["file"] == sink["file"]:
+                path = [sink["file"]]
+            else:
+                path = reachable(graph, src["file"], sink["file"], max_depth)
+                if path is None:
+                    continue
+            flows.append({
+                "vuln_class": sink["vuln_class"],
+                "source": {
+                    "file": src["file"],
+                    "line": src["line"],
+                    "snippet": src["snippet"],
+                    "kind": src["kind"],
+                },
+                "sink": {
+                    "file": sink["file"],
+                    "line": sink["line"],
+                    "snippet": sink["snippet"],
+                },
+                "candidate_files": path,
+                "path_len": len(path) - 1,
+            })
+    return flows
