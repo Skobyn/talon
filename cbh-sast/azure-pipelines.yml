@@ -145,8 +145,8 @@ jobs:
       - bash: |
           set -euo pipefail
 
-          FLAGS="--repo $(Build.SourcesDirectory) \
-                 --baseline $(Pipeline.Workspace)/cbh-baseline/baseline.json"
+          FLAGS="--repo $(Build.SourcesDirectory)"
+          FLAGS="$FLAGS --baseline $(Pipeline.Workspace)/cbh-baseline/baseline.json"
 
           if [ "$(Build.Reason)" = "PullRequest" ]; then
             # PR run: diff mode, scan only changed files

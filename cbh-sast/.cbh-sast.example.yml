@@ -73,8 +73,10 @@ gate_severity: high
 # (see azure-pipelines.yml Step 3).  The ADO Build Service identity must have
 # "Contribute to pull requests" permission on the repository.
 sinks:
+  # set true once ADO work-item dispatch is wired (see pipeline TODO)
   workitems: false
-  pr_comments: true
+  # set true once PR-comment dispatch is wired (see pipeline TODO)
+  pr_comments: false
 
 # ---------------------------------------------------------------------------
 # Performance tuning
