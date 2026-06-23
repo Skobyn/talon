@@ -123,6 +123,25 @@ SINK_PATTERNS: dict[str, list[str]] = {
 
 
 # ---------------------------------------------------------------------------
+# Source patterns — entry points for attacker-controlled (tainted) data.
+# Keys are source "kinds"; values are ripgrep regex patterns.
+# ---------------------------------------------------------------------------
+SOURCE_PATTERNS: dict[str, list[str]] = {
+    "http-param": [
+        r"request\.(args|form|json|values|data|cookies)",
+        r"req\.(query|body|params)",
+        r"@RequestParam",
+        r"@PathVariable",
+        r"HttpServletRequest",
+    ],
+    "stdin": [r"\binput\(", r"sys\.argv", r"process\.argv"],
+    "env": [r"os\.environ", r"process\.env", r"getenv\("],
+    "file-read": [r"readFileSync\(", r"\.read\(\)"],
+    "deserialize": [r"json\.loads\(", r"request\.get_json\("],
+}
+
+
+# ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
 
@@ -248,6 +267,51 @@ def enumerate_surface(
                     "file": file_path,
                     "line": line_no,
                     "source": vuln_class,
+                    "snippet": snippet.strip(),
+                })
+
+    return units
+
+
+def enumerate_sources(
+    repo_root: str,
+    scope: "PathScope",
+    *,
+    log=print,
+) -> list[dict]:
+    """Enumerate taint SOURCE patterns across *repo_root*.
+
+    Returns source units ``{"kind", "file", "line", "snippet"}``, deduped on
+    ``(kind, file, line)``.  Unlike :func:`enumerate_surface` there is no
+    ``changed_files`` filter: a tainted source may live in an unchanged file
+    yet still feed a sink in a changed file.
+    """
+    seen: set[tuple[str, str, int]] = set()
+    units: list[dict] = []
+
+    for kind, patterns in SOURCE_PATTERNS.items():
+        for pattern in patterns:
+            for m in _run_rg(pattern, repo_root, log):
+                file_path = m.get("path", {}).get("text", "")
+                line_no = m.get("line_number", 0)
+                snippet = m.get("lines", {}).get("text", "").rstrip("\n")
+
+                try:
+                    relpath = os.path.relpath(file_path, repo_root)
+                except ValueError:
+                    relpath = file_path
+                if not scope.in_scope(relpath):
+                    continue
+
+                key = (kind, file_path, line_no)
+                if key in seen:
+                    continue
+                seen.add(key)
+
+                units.append({
+                    "kind": kind,
+                    "file": file_path,
+                    "line": line_no,
                     "snippet": snippet.strip(),
                 })
 
