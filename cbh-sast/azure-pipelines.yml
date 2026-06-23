@@ -1,0 +1,226 @@
+# cbh-sast Azure DevOps Pipeline
+#
+# Triggers:
+#   - PR:        runs on every pull request (diff-aware, --is-pr flag)
+#   - Scheduled: two crons — weekly full scan, daily diff scan
+#   - Manual:    trigger: none disables CI-on-push; use "Queue build" in ADO
+#
+# Prerequisites (out of scope for this file):
+#   1. Build the cbh-sast Docker image and push it to a registry the pipeline
+#      agent can pull from (e.g. Azure Container Registry).  Update the
+#      `image:` value under resources.containers below with the fully-qualified
+#      image name (e.g. myacr.azurecr.io/cbh-sast:latest).
+#   2. Create a variable group named CBH_SECRETS in the ADO Library and link
+#      it to a Key Vault that contains the ANTHROPIC_API_KEY secret.
+#   3. Grant the pipeline's Build Service identity read access to the Key Vault
+#      so the variable group can resolve secrets at queue time.
+
+# ---------------------------------------------------------------------------
+# Push trigger: disabled — manual queue or the schedules below drive runs.
+# ---------------------------------------------------------------------------
+trigger: none
+
+# ---------------------------------------------------------------------------
+# PR trigger: run on every pull request to every branch.
+# The engine receives --is-pr and enters diff mode automatically.
+# ---------------------------------------------------------------------------
+pr:
+  - "*"
+
+# ---------------------------------------------------------------------------
+# Scheduled triggers
+# ---------------------------------------------------------------------------
+schedules:
+  # --- FULL scan: weekly, Monday 03:00 UTC ---
+  # Runs even when there are no new commits (always: true) to catch newly
+  # published vulnerability patterns against unchanged code.
+  - cron: "0 3 * * 1"
+    displayName: "Weekly full scan (Monday 03:00 UTC)"
+    always: true
+    branches:
+      include:
+        - main
+
+  # --- DIFF scan: daily 04:00 UTC ---
+  # CBH_SCHEDULED=1 is set by --scheduled so the engine enters diff mode.
+  # always: true ensures the scan runs regardless of commit activity.
+  - cron: "0 4 * * *"
+    displayName: "Daily diff scan (04:00 UTC)"
+    always: true
+    branches:
+      include:
+        - main
+
+# ---------------------------------------------------------------------------
+# Variable groups
+# ---------------------------------------------------------------------------
+variables:
+  # CBH_SECRETS is a Key Vault-backed variable group in the ADO Library.
+  # It must contain: ANTHROPIC_API_KEY
+  # The group name must match exactly what is configured in ADO → Pipelines →
+  # Library → Variable groups.
+  - group: CBH_SECRETS
+
+# ---------------------------------------------------------------------------
+# Container resource
+#
+# The pipeline runs the cbh-sast container directly.  Replace the image value
+# with the fully-qualified name of the image you pushed in the prerequisite
+# step above.  If your registry requires authentication, create a service
+# connection in ADO and add an `endpoint:` field here.
+#
+# Example (ACR with service connection):
+#   endpoint: my-acr-service-connection
+# ---------------------------------------------------------------------------
+resources:
+  containers:
+    - container: cbhsast
+      image: myacr.azurecr.io/cbh-sast:latest
+      # endpoint: my-acr-service-connection  # uncomment if registry auth needed
+
+# ---------------------------------------------------------------------------
+# Jobs
+# ---------------------------------------------------------------------------
+jobs:
+  - job: cbhSastScan
+    displayName: "cbh-sast SAST scan"
+    container: cbhsast
+
+    steps:
+      # -----------------------------------------------------------------------
+      # Step 1: Checkout
+      # fetchDepth: 0 fetches the full history so that `git diff HEAD~1` (used
+      # by the engine in diff mode) always has a parent commit available.
+      # Without full depth, shallow clones produce "unknown revision HEAD~1"
+      # errors on the first commit or in diff mode on shallow clones.
+      # -----------------------------------------------------------------------
+      - checkout: self
+        fetchDepth: 0
+        displayName: "Checkout (full history for diff mode)"
+
+      # -----------------------------------------------------------------------
+      # Step 2: Download baseline artifact from the previous run
+      # continueOnError: true so the first-ever pipeline run succeeds when no
+      # baseline artifact exists yet.  The engine handles a missing baseline
+      # gracefully — it treats all findings as new.
+      # -----------------------------------------------------------------------
+      - task: DownloadPipelineArtifact@2
+        displayName: "Download baseline artifact (first run: ok if missing)"
+        continueOnError: true
+        inputs:
+          artifactName: cbh-baseline
+          targetPath: $(Pipeline.Workspace)/cbh-baseline
+
+      # -----------------------------------------------------------------------
+      # Step 3: Run cbh-sast
+      #
+      # Flag selection:
+      #   --is-pr    → set when Build.Reason is PullRequest
+      #   --scheduled → set when Build.Reason is Schedule (daily diff cron)
+      #
+      # The engine's config loader maps:
+      #   --is-pr    → mode=diff  (scans changed files only)
+      #   --scheduled + CBH_SCHEDULED=1 (set by cli.py internally) → mode=diff
+      #   neither    → mode=full  (full repo scan, e.g. weekly cron or manual)
+      #
+      # PR comment sink:
+      #   The pr_comments sink inside the engine calls post_pr_threads() which
+      #   needs org_url, project, repo_id, and pr_id.  These can be passed as
+      #   environment variables:
+      #     ADO_ORG_URL:    $(System.TeamFoundationCollectionUri)
+      #     ADO_PROJECT:    $(System.TeamProject)
+      #     ADO_REPO_ID:    $(Build.Repository.ID)
+      #     ADO_PR_ID:      $(System.PullRequest.PullRequestId)
+      #   TODO (Task 12 / follow-up): wire these env vars into the CLI so the
+      #   pr_comments sink can consume them without requiring extra CLI flags.
+      #   Until then the pr_comments sink must be enabled in .cbh-sast.yml and
+      #   the sink code reads these env vars directly (or the feature remains
+      #   partially wired and posts no threads silently).
+      #
+      # Exit code contract:
+      #   0 → scan complete, gate passed (or no new high/critical findings)
+      #   2 → gate failed (new high/critical finding detected) → build fails
+      #   1 → internal error → build fails
+      # -----------------------------------------------------------------------
+      - bash: |
+          set -euo pipefail
+
+          FLAGS="--repo $(Build.SourcesDirectory) \
+                 --baseline $(Pipeline.Workspace)/cbh-baseline/baseline.json"
+
+          if [ "$(Build.Reason)" = "PullRequest" ]; then
+            # PR run: diff mode, scan only changed files
+            FLAGS="$FLAGS --is-pr"
+          elif [ "$(Build.Reason)" = "Schedule" ]; then
+            # Scheduled run: distinguish daily diff vs weekly full by cron display name.
+            # Build.CronSchedule.DisplayName is set by ADO to the `displayName:` value
+            # from the schedules block above ("Daily diff scan ..." vs "Weekly full scan ...").
+            # Daily diff → pass --scheduled (engine sets CBH_SCHEDULED=1, enters diff mode).
+            # Weekly full → pass neither flag (engine runs in full mode).
+            if echo "$(Build.CronSchedule.DisplayName)" | grep -qi "daily"; then
+              FLAGS="$FLAGS --scheduled"
+            fi
+            # Weekly full scan: no extra flag; engine defaults to mode=full.
+          fi
+          # Manual queue (Build.Reason=Manual): no extra flag → full scan.
+
+          echo "Running: python3 -m engine.cli $FLAGS"
+          python3 -m engine.cli $FLAGS
+        displayName: "Run cbh-sast"
+        env:
+          ANTHROPIC_API_KEY: $(ANTHROPIC_API_KEY)
+          SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+          # PR comment sink env vars (see TODO note above):
+          ADO_ORG_URL: $(System.TeamFoundationCollectionUri)
+          ADO_PROJECT: $(System.TeamProject)
+          ADO_REPO_ID: $(Build.Repository.ID)
+          ADO_PR_ID: $(System.PullRequest.PullRequestId)
+
+      # -----------------------------------------------------------------------
+      # Step 4a: Publish SARIF artifact
+      # ADO Security tab and third-party tools consume the SARIF file.
+      # The engine writes cbh-sast-results.sarif to the repo root by default.
+      # -----------------------------------------------------------------------
+      - task: PublishPipelineArtifact@1
+        displayName: "Publish SARIF artifact"
+        condition: always()
+        inputs:
+          targetPath: $(Build.SourcesDirectory)/cbh-sast-results.sarif
+          artifact: cbh-sarif
+          publishLocation: pipeline
+
+      # -----------------------------------------------------------------------
+      # Step 4b: Publish report.md artifact
+      # -----------------------------------------------------------------------
+      - task: PublishPipelineArtifact@1
+        displayName: "Publish report artifact"
+        condition: always()
+        inputs:
+          targetPath: $(Build.SourcesDirectory)/cbh-sast-report.md
+          artifact: cbh-report
+          publishLocation: pipeline
+
+      # -----------------------------------------------------------------------
+      # Step 4c: Publish updated baseline artifact
+      # The engine writes the updated baseline back to the path specified by
+      # --baseline (or <repo>/.cbh-sast-baseline.json if not specified).
+      # Publishing it here means the NEXT run can download it in Step 2 and
+      # deduplicate findings across runs.
+      # -----------------------------------------------------------------------
+      - task: PublishPipelineArtifact@1
+        displayName: "Publish updated baseline artifact"
+        condition: always()
+        inputs:
+          targetPath: $(Pipeline.Workspace)/cbh-baseline/baseline.json
+          artifact: cbh-baseline
+          publishLocation: pipeline
+
+      # -----------------------------------------------------------------------
+      # Step 5: Emit build summary
+      # Uploads the report.md as the ADO build summary tab so reviewers can
+      # see findings without downloading the artifact.
+      # -----------------------------------------------------------------------
+      - bash: |
+          echo "##vso[task.uploadsummary]$(Build.SourcesDirectory)/cbh-sast-report.md"
+        displayName: "Upload build summary"
+        condition: always()
