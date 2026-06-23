@@ -1,0 +1,21 @@
+import os
+from engine.config import load_config
+
+def test_defaults_when_no_file(tmp_path):
+    cfg = load_config(str(tmp_path), is_pr=False, env={})
+    assert cfg.gate_severity == "high"
+    assert cfg.sinks["sarif"] is True and cfg.sinks["summary"] is True
+    assert cfg.sinks["pr_comments"] is False
+    assert cfg.mode == "full"
+
+def test_pr_forces_diff_mode(tmp_path):
+    cfg = load_config(str(tmp_path), is_pr=True, env={})
+    assert cfg.mode == "diff"
+
+def test_reads_yaml_subset(tmp_path):
+    (tmp_path / ".cbh-sast.yml").write_text(
+        "gate_severity: critical\nsinks:\n  workitems: true\npaths_exclude:\n  - vendor/\n")
+    cfg = load_config(str(tmp_path), is_pr=False, env={})
+    assert cfg.gate_severity == "critical"
+    assert cfg.sinks["workitems"] is True
+    assert "vendor/" in cfg.paths_exclude
