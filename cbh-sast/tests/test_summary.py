@@ -103,25 +103,25 @@ def test_write_summary_has_row_per_confirmed_finding():
 
 
 def test_write_summary_count_header_confirmed():
-    """Count header must reflect len(confirmed)."""
+    """Count header must reflect len(confirmed) via the exact header string."""
     from engine.sinks.summary import write_summary
 
     with tempfile.TemporaryDirectory() as td:
         out_path = pathlib.Path(td) / "summary.md"
         write_summary(REPORT_MULTI, str(out_path))
         content = out_path.read_text()
-        assert "3" in content, "Expected confirmed count (3) in header"
+        assert "**3 findings**" in content, "Expected '**3 findings**' in header"
 
 
 def test_write_summary_count_header_new():
-    """Count header must reflect len(new)."""
+    """Count header must reflect len(new) via the exact header string."""
     from engine.sinks.summary import write_summary
 
     with tempfile.TemporaryDirectory() as td:
         out_path = pathlib.Path(td) / "summary.md"
         write_summary(REPORT_MULTI, str(out_path))
         content = out_path.read_text()
-        assert "2" in content, "Expected new count (2) in header"
+        assert "**2 new**" in content, "Expected '**2 new**' in header"
 
 
 def test_write_summary_gate_state_failed():
@@ -185,7 +185,7 @@ def test_write_summary_empty_report():
         write_summary(REPORT_EMPTY, str(out_path))
         content = out_path.read_text()
         assert out_path.exists()
-        assert "0" in content  # 0 findings
+        assert "**0 findings**" in content  # 0 findings
         assert "pass" in content.lower()
 
 
@@ -199,4 +199,53 @@ def test_write_summary_no_vso_command_in_file():
         content = out_path.read_text()
         assert "##vso" not in content, (
             "The ##vso[] command must be emitted by the caller, not write_summary"
+        )
+
+
+def test_write_summary_escapes_pipe_in_cells():
+    """A cell value containing a literal '|' must be escaped to '\\|' so the
+    table row keeps its intended column count and is not broken/injected."""
+    from engine.sinks.summary import write_summary
+
+    finding = {
+        "file": "src/a|b.py",
+        "line": 7,
+        "vuln_class": "sqli|orm",
+        "rule": "rule|with|pipes",
+        "snippet": "x",
+        "severity": "high",
+        "evidence": "ev",
+        "fingerprint": "fp1",
+    }
+    report = {
+        "surface": 1,
+        "tested": 1,
+        "confirmed": [finding],
+        "new": [],
+        "gate_failed": False,
+    }
+
+    with tempfile.TemporaryDirectory() as td:
+        out_path = pathlib.Path(td) / "summary.md"
+        write_summary(report, str(out_path))
+        content = out_path.read_text()
+
+        # The raw pipe must have been escaped.
+        assert "sqli\\|orm" in content
+        assert "rule\\|with\\|pipes" in content
+        assert "src/a\\|b.py:7" in content
+
+        # And the data row must have exactly 4 columns (5 unescaped pipes:
+        # leading, 3 separators, trailing). Find the row and count.
+        data_rows = [
+            ln
+            for ln in content.splitlines()
+            if ln.startswith("|") and "sqli" in ln
+        ]
+        assert len(data_rows) == 1, "Expected exactly one matching data row"
+        row = data_rows[0]
+        # Count only unescaped pipes (column separators).
+        unescaped = row.replace("\\|", "").count("|")
+        assert unescaped == 5, (
+            f"Expected 5 unescaped pipes (4 columns) but found {unescaped} in: {row}"
         )

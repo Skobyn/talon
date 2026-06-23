@@ -27,6 +27,15 @@ import pathlib
 from typing import Any
 
 
+def _esc(value: Any) -> str:
+    """Escape a value for safe interpolation into a markdown table cell.
+
+    A literal ``|`` in a cell value would otherwise be parsed as a column
+    separator, breaking the table layout (and enabling table-injection).
+    """
+    return str(value).replace("|", "\\|")
+
+
 def _build_summary(report: dict[str, Any]) -> str:
     """Return the full markdown summary string."""
     confirmed = report.get("confirmed") or []
@@ -50,10 +59,10 @@ def _build_summary(report: dict[str, Any]) -> str:
             "|----------|-----------|-----------|------|",
         ]
         for f in confirmed:
-            sev = f.get("severity", "unknown")
-            vc = f.get("vuln_class", "")
-            location = f"{f.get('file', '')}:{f.get('line', '')}"
-            rule = f.get("rule", "")
+            sev = _esc(f.get("severity", "unknown"))
+            vc = _esc(f.get("vuln_class", ""))
+            location = _esc(f"{f.get('file', '')}:{f.get('line', '')}")
+            rule = _esc(f.get("rule", ""))
             lines.append(f"| {sev} | {vc} | {location} | {rule} |")
         lines.append("")
     else:

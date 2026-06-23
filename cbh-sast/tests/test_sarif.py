@@ -282,3 +282,51 @@ def test_write_sarif_empty_report():
         write_sarif(empty_report, str(out_path))
         data = json.loads(out_path.read_text())
         assert data["runs"][0]["results"] == []
+
+
+def test_write_sarif_report_md_escapes_pipe_in_cells():
+    """A cell value containing a literal '|' must be escaped in the report.md
+    table so the row keeps its column count and is not broken/injected."""
+    from engine.sinks.sarif import write_sarif
+
+    finding = {
+        "file": "src/a|b.py",
+        "line": 7,
+        "vuln_class": "sqli|orm",
+        "rule": "rule|with|pipes",
+        "snippet": "x",
+        "severity": "high",
+        "evidence": "ev|idence",
+        "fingerprint": "fp1",
+    }
+    report = {
+        "surface": 1,
+        "tested": 1,
+        "confirmed": [finding],
+        "new": [],
+        "gate_failed": False,
+    }
+
+    with tempfile.TemporaryDirectory() as td:
+        out_path = pathlib.Path(td) / "results.sarif"
+        write_sarif(report, str(out_path))
+        content = (pathlib.Path(td) / "report.md").read_text()
+
+        # Every pipe-containing cell must be escaped.
+        assert "sqli\\|orm" in content
+        assert "rule\\|with\\|pipes" in content
+        assert "src/a\\|b.py:7" in content
+        assert "ev\\|idence" in content
+
+        # The data row must have exactly 5 columns (6 unescaped pipes).
+        data_rows = [
+            ln
+            for ln in content.splitlines()
+            if ln.startswith("|") and "sqli" in ln
+        ]
+        assert len(data_rows) == 1, "Expected exactly one matching data row"
+        row = data_rows[0]
+        unescaped = row.replace("\\|", "").count("|")
+        assert unescaped == 6, (
+            f"Expected 6 unescaped pipes (5 columns) but found {unescaped} in: {row}"
+        )
