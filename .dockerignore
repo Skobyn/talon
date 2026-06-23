@@ -1,0 +1,30 @@
+# .dockerignore — keeps the Docker build context lean.
+# Build command: docker build -t cbh-sast:dev -f cbh-sast/Dockerfile .
+
+# Version control
+.git
+.gitignore
+
+# Python artefacts
+**/__pycache__
+**/*.pyc
+**/*.pyo
+cbh-sast/venv/
+cbh-sast/.venv/
+
+# Superpowers / internal tooling (large, not needed in image)
+.superpowers/
+
+# Eval fixtures (can be large)
+eval/
+
+# Node artefacts outside the image build
+node_modules/
+
+# Editor / OS noise
+.DS_Store
+**/.DS_Store
+*.swp
+*.swo
+.env
+.env.*
