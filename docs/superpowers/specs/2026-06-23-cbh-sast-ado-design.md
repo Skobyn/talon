@@ -84,8 +84,8 @@ cbh-sast/
     code_surface.py            # NEW: replaces osint/recon — ripgrep sink/route/secret enum,
                                #   language + framework detection; diff-mode = changed files only
     skill_map.py               # REUSED: vuln-class -> hunt-* skill + "what to look for"
-    agent.py                   # ADAPTED: claude -p dispatch; allowedTools = Read/Grep/Glob/
-                               #   Bash(rg|jq); NO Burp MCP, NO curl; reuse run_agent/extract_json
+    agent.py                   # ADAPTED: claude -p dispatch; allowedTools = Read/Grep/Glob
+                               #   (NO Bash — see security note); NO Burp MCP, NO curl; reuse run_agent/extract_json
     engine.py                  # REUSED skeleton: map -> rank -> hunt -> validate -> report
     state.py                   # ADAPTED: run state + finding fingerprints for cross-run dedup
     sinks/
@@ -126,8 +126,12 @@ preserved `CLASS_WEIGHT` table (+ boosts for secrets / parameters).
 `run_agent` keeps the headless `claude -p --output-format json` contract and the
 `rate-limited` / timeout handling. Changes:
 
-- `--allowedTools` becomes `Read`, `Grep`, `Glob`, `Bash(rg:*)`, `Bash(jq:*)` —
-  **no Burp MCP, no `curl`**, no network tools.
+- `--allowedTools` becomes `Read`, `Grep`, `Glob` — **no `Bash` of any kind**,
+  **no Burp MCP, no `curl`**, no network tools. (Revised 2026-06-23 after security
+  review: `Bash(rg:*)`/`Bash(jq:*)` under `bypassPermissions` are an RCE escape via
+  `rg --pre <cmd>`; native `Grep` is ripgrep without that escape, ripgrep enumeration
+  runs deterministically in Python `code_surface`, and JSON verdicts are parsed in
+  Python, so the agent never needs a shell.)
 - Hunt prompt: "read `file:line`, apply the methodology of `<hunt-* skill>`, only
   claim a finding you can prove from the code; end with the fenced-JSON verdict."
 - Validate prompt: skeptical adversarial re-read; default to false positive if the

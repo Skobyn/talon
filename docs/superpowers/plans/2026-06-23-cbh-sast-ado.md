@@ -14,7 +14,7 @@
 
 - New tool lives under `cbh-sast/` at repo root; do not modify the existing `engine/` (DAST) tree.
 - Reuse, by copying into `cbh-sast/engine/`, these existing modules then adapt: `skill_map.py` (as-is), `agent.py` (`run_agent`/`extract_json`), `engine.py` (phase skeleton), `state.py`, `scope.py`.
-- The hunt/validate `claude -p` calls MUST use read-only tools only: `--allowedTools "Read Grep Glob Bash(rg:*) Bash(jq:*)"`, `--strict-mcp-config` with NO mcp config, NO `curl`, NO Burp.
+- The hunt/validate `claude -p` calls MUST use read-only tools only: `--allowedTools "Read Grep Glob"`, `--strict-mcp-config` with NO mcp config, NO `Bash` tool of any kind, NO `curl`, NO Burp. (Revised 2026-06-23 after security review: `Bash(rg:*)` under `bypassPermissions` is an RCE escape via `rg --pre <cmd>`; native `Grep` is ripgrep without that escape, deterministic rg enumeration runs in Python `code_surface`, and the agent's JSON verdict is parsed in Python so it never needs `jq`.)
 - `ANTHROPIC_API_KEY` comes from env (Key Vault-backed ADO var group); never log it.
 - ADO REST auth via `$(System.AccessToken)` passed as env `SYSTEM_ACCESSTOKEN`.
 - Default model: `claude-sonnet-4-6`. Default `--parallel 3`, `--max-hunts 20`.
@@ -201,7 +201,7 @@ def test_diff_filters(tmp_path):
 **Interfaces:**
 - Produces: `run_agent(task, *, model, max_turns=40, timeout=600) -> dict` (`{"result","error","duration_s",...}`); `extract_json(text)` (copied verbatim from existing `engine/agent.py`).
 
-Changes from existing: `ALLOWED_TOOLS = "Read Grep Glob Bash(rg:*) Bash(jq:*)"`; drop `--mcp-config`/`--strict-mcp-config` MCP file (pass `--strict-mcp-config` with no servers); keep `--permission-mode bypassPermissions`, `--output-format json`, `--max-turns`, `--model`, rate-limit detection, timeout handling.
+Changes from existing: `ALLOWED_TOOLS = "Read Grep Glob"` (NO `Bash` — revised after security review; see Global Constraints); drop `--mcp-config`/`--strict-mcp-config` MCP file (pass `--strict-mcp-config` with no servers); keep `--permission-mode bypassPermissions`, `--output-format json`, `--max-turns`, `--model`, rate-limit detection, timeout handling.
 
 - [ ] **Step 1: Failing test** (offline — only `extract_json`, no real `claude` call)
 ```python
