@@ -49,7 +49,7 @@ def test_workunit_fields(tmp_path):
     units = enumerate_surface(str(tmp_path), PathScope(["**"], []))
     assert units, "expected at least one work unit"
     for u in units:
-        assert set(u.keys()) >= {"vuln_class", "file", "line", "source", "snippet"}
+        assert set(u.keys()) == {"vuln_class", "file", "line", "source", "snippet"}
 
 
 def test_dedup_same_file_line_class(tmp_path):
@@ -62,20 +62,15 @@ def test_dedup_same_file_line_class(tmp_path):
 
 
 def test_no_rg_returns_empty(tmp_path, monkeypatch):
-    """If rg is absent (FileNotFoundError), return [] without crashing."""
-    import subprocess
+    """If rg is unavailable (no RG_BINARY, none on PATH), return [] cleanly."""
+    import engine.code_surface as cs
 
-    original_run = subprocess.run
-
-    def fake_run(cmd, *args, **kwargs):
-        if cmd and (cmd[0] == "rg" or (len(cmd) > 0 and "claude" in str(cmd[0]) and "ARGV0" not in str(kwargs.get("env", {})))):
-            raise FileNotFoundError("rg not found")
-        raise FileNotFoundError("rg not found")
+    # Force the "rg unavailable" branch of _resolve_rg: no explicit binary
+    # and shutil.which finds nothing.
+    monkeypatch.delenv("RG_BINARY", raising=False)
+    monkeypatch.setattr(cs.shutil, "which", lambda name: None)
 
     (tmp_path / "app.py").write_text("eval(x)\n")
-    # Patch at the module level
-    import engine.code_surface as cs
-    monkeypatch.setattr(cs, "_RG_CMD", None)
     units = enumerate_surface(str(tmp_path), PathScope(["**"], []))
     assert units == []
 

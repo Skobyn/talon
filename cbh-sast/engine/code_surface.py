@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 from typing import TYPE_CHECKING
 
@@ -25,20 +26,25 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 # ripgrep command resolution
 #
-# In this environment the `rg` binary is embedded in the `claude` binary and
-# exposed via the ARGV0=rg trick used by the shell wrapper.  We discover the
-# path once at import time and store it in _RG_CMD (None = not found).
+# Production-safe resolution order (no dev-machine-specific absolute paths):
+#   1. If env var RG_BINARY is set, use that explicit path.
+#   2. Else if shutil.which("rg") finds ripgrep on PATH, use ["rg"].
+#   3. Else rg is unavailable; _run_rg logs and returns [].
+#
+# The Docker image (Task 10) installs a real `rg` on PATH, so case 2 applies
+# there.  Resolution is performed lazily at call time so that environment
+# changes (e.g. RG_BINARY set by a test harness) take effect.
 # ---------------------------------------------------------------------------
 
-_CLAUDE_BIN = os.path.expanduser("~/.local/bin/claude")
-
-if os.path.isfile(_CLAUDE_BIN) and os.access(_CLAUDE_BIN, os.X_OK):
-    _RG_CMD: list[str] | None = [_CLAUDE_BIN]
-    _RG_ENV: dict[str, str] | None = {**os.environ, "ARGV0": "rg"}
-else:
-    # Fallback: hope `rg` is on PATH as a real binary
-    _RG_CMD = ["rg"]
-    _RG_ENV = None  # inherit environment as-is
+def _resolve_rg() -> list[str] | None:
+    """Return the ripgrep command list, or None if rg is unavailable."""
+    explicit = os.environ.get("RG_BINARY")
+    if explicit:
+        return [explicit]
+    found = shutil.which("rg")
+    if found:
+        return ["rg"]
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -126,11 +132,12 @@ def _run_rg(pattern: str, root: str, log) -> list[dict]:
     Returns a list of parsed JSON objects of type "match".
     Returns [] gracefully if rg is absent or produces no output.
     """
-    if _RG_CMD is None:
+    rg_cmd = _resolve_rg()
+    if rg_cmd is None:
         log(f"[code_surface] rg unavailable — skipping pattern {pattern!r}")
         return []
 
-    cmd = _RG_CMD + [
+    cmd = rg_cmd + [
         "--json",
         "--multiline",
         "-e", pattern,
@@ -142,10 +149,17 @@ def _run_rg(pattern: str, root: str, log) -> list[dict]:
             cmd,
             capture_output=True,
             text=True,
-            env=_RG_ENV,
         )
     except FileNotFoundError:
         log(f"[code_surface] rg not found — skipping pattern {pattern!r}")
+        return []
+
+    # rg exits 0 = matches found, 1 = no matches (not an error), >1 = real error.
+    if result.returncode > 1:
+        log(
+            f"[code_surface] rg error (exit {result.returncode}) for "
+            f"pattern {pattern!r}: {result.stderr.strip()}"
+        )
         return []
 
     matches: list[dict] = []
