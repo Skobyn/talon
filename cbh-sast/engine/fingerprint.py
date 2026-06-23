@@ -20,9 +20,11 @@ def _normalize_snippet(snippet: str) -> str:
 def fingerprint(finding: dict) -> str:
     """Return a stable sha256 hex digest for *finding*.
 
-    Keys used: file, vuln_class, rule, snippet.
+    Keys used: file, vuln_class, rule, snippet. All accessed with a default
+    of "" so partial findings (e.g. a Task 4 WorkUnit with no ``rule`` key)
+    never raise KeyError.
     The line field is intentionally ignored.
     """
     normalized = _normalize_snippet(finding.get("snippet", ""))
-    raw = f"{finding['file']}|{finding['vuln_class']}|{finding['rule']}|{normalized}"
+    raw = f"{finding.get('file', '')}|{finding.get('vuln_class', '')}|{finding.get('rule', '')}|{normalized}"
     return hashlib.sha256(raw.encode()).hexdigest()

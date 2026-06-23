@@ -6,9 +6,11 @@ surface new findings.  Baseline format: {"fingerprints": [...]}
 """
 
 import json
-import os
+import logging
 
 from engine.fingerprint import fingerprint
+
+log = logging.getLogger(__name__)
 
 
 class State:
@@ -25,11 +27,22 @@ class State:
         self._seen: set[str] = set()
 
     def load(self) -> None:
-        """Read baseline from disk.  Missing file → empty set (never crash)."""
-        if not os.path.exists(self._path):
+        """Read baseline from disk into the known set.
+
+        Resilient by design:
+        - Missing file → empty set (first-run friendly).
+        - Corrupted / half-written JSON → log a warning and fall back to an
+          empty set rather than crashing the run.
+        """
+        try:
+            with open(self._path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+        except FileNotFoundError:
             return
-        with open(self._path, "r", encoding="utf-8") as fh:
-            data = json.load(fh)
+        except (json.JSONDecodeError, ValueError):
+            log.warning("Corrupted baseline at %s; ignoring it.", self._path)
+            self._seen = set()
+            return
         self._seen = set(data.get("fingerprints", []))
 
     def is_new(self, finding: dict) -> bool:
