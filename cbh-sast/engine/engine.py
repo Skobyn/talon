@@ -344,34 +344,6 @@ class Engine:
         )
 
     # ------------------------------------------------------------------
-    # Sink wiring stub (Tasks 8 / 9 slot in here)
-    # ------------------------------------------------------------------
-
-    def _write_sinks(self, report: Report) -> None:
-        """TODO(Task 8/9): write SARIF / summary / work-item / PR-comment sinks.
-
-        The sink modules are not built yet.  When Task 8 (sinks) lands, import
-        them here behind the guard below and route the report dict to each
-        enabled sink.  The guard ensures this file compiles and runs cleanly
-        even when the sink modules are absent.
-
-        Example wiring (do NOT uncomment until Task 8 lands):
-        -------------------------------------------------------
-        # if self.cfg.sinks.get("sarif"):
-        #     from engine.sinks import sarif as sarif_sink
-        #     sarif_sink.write(report, self.repo_root)
-        # if self.cfg.sinks.get("summary"):
-        #     from engine.sinks import summary as summary_sink
-        #     summary_sink.write(report, self.repo_root)
-        # if self.cfg.sinks.get("workitems"):
-        #     from engine.sinks import workitems as wi_sink
-        #     wi_sink.write(report, self.repo_root)
-        # if self.cfg.sinks.get("pr_comments"):
-        #     from engine.sinks import pr_comments as pr_sink
-        #     pr_sink.write(report, self.repo_root)
-        """
-
-    # ------------------------------------------------------------------
     # Logging
     # ------------------------------------------------------------------
 

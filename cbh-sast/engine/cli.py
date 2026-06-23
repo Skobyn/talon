@@ -12,8 +12,88 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import sys
+
+logger = logging.getLogger(__name__)
+
+
+def _dispatch_sinks(report, cfg, args, out_dir: str) -> None:
+    """Write all enabled sinks.
+
+    Always-on: SARIF (cbh-sast-results.sarif) + summary (cbh-sast-report.md).
+    Gated: workitems (toggle + env), pr_comments (toggle + --is-pr + env).
+
+    Warnings go to stderr via logging; stdout stays JSON-only.
+    Env vars are never logged.
+    """
+    sarif_path = os.path.join(out_dir, "cbh-sast-results.sarif")
+    summary_path = os.path.join(out_dir, "cbh-sast-report.md")
+
+    # -------------------------------------------------------------------------
+    # Always-on: SARIF + summary
+    # -------------------------------------------------------------------------
+    from engine.sinks.sarif import write_sarif
+    write_sarif(report, sarif_path)
+
+    from engine.sinks.summary import write_summary
+    write_summary(report, summary_path)
+
+    # -------------------------------------------------------------------------
+    # Work items (gated by toggle + env)
+    # -------------------------------------------------------------------------
+    if cfg.sinks.get("workitems"):
+        org_url = os.environ.get("ADO_ORG_URL", "")
+        project = os.environ.get("ADO_PROJECT", "")
+        token = os.environ.get("SYSTEM_ACCESSTOKEN", "")
+        if org_url and project and token:
+            from engine.sinks.ado_workitems import create_or_update_bugs
+            create_or_update_bugs(
+                report["new"],
+                org_url=org_url,
+                project=project,
+                token=token,
+            )
+        else:
+            logger.warning(
+                "cbh-sast: workitems sink enabled but ADO_ORG_URL, ADO_PROJECT, "
+                "or SYSTEM_ACCESSTOKEN is missing — skipping work-item creation"
+            )
+
+    # -------------------------------------------------------------------------
+    # PR comments (gated by toggle + --is-pr + env)
+    # -------------------------------------------------------------------------
+    if cfg.sinks.get("pr_comments") and args.is_pr:
+        org_url = os.environ.get("ADO_ORG_URL", "")
+        project = os.environ.get("ADO_PROJECT", "")
+        repo_id = os.environ.get("ADO_REPO_ID", "")
+        pr_id_str = os.environ.get("ADO_PR_ID", "")
+        token = os.environ.get("SYSTEM_ACCESSTOKEN", "")
+        if org_url and project and repo_id and pr_id_str and token:
+            try:
+                pr_id = int(pr_id_str)
+            except ValueError:
+                logger.warning(
+                    "cbh-sast: pr_comments sink: ADO_PR_ID=%r is not a valid integer — skipping",
+                    pr_id_str,
+                )
+                return
+            from engine.sinks.pr_comments import post_pr_threads
+            post_pr_threads(
+                report["new"],
+                org_url=org_url,
+                project=project,
+                repo_id=repo_id,
+                pr_id=pr_id,
+                token=token,
+            )
+        else:
+            logger.warning(
+                "cbh-sast: pr_comments sink enabled with --is-pr but one or more of "
+                "ADO_ORG_URL, ADO_PROJECT, ADO_REPO_ID, ADO_PR_ID, SYSTEM_ACCESSTOKEN "
+                "is missing — skipping PR comment posting"
+            )
 
 
 def main(argv=None) -> int:
@@ -36,6 +116,15 @@ def main(argv=None) -> int:
                     help="Mark this as a scheduled run (forces diff mode via CBH_SCHEDULED=1)")
     ap.add_argument("--is-pr", action="store_true",
                     help="Mark this as a PR run (forces diff mode)")
+    ap.add_argument(
+        "--out-dir",
+        default=None,
+        help=(
+            "Directory to write SARIF and summary files "
+            "(default: repository root). "
+            "Writes cbh-sast-results.sarif and cbh-sast-report.md."
+        ),
+    )
 
     args = ap.parse_args(argv)
     repo_root = os.path.abspath(args.repo)
@@ -58,16 +147,18 @@ def main(argv=None) -> int:
         if args.model is not None:
             cfg.model = args.model
 
+        # Resolve output directory (default: repo root)
+        out_dir = os.path.abspath(args.out_dir) if args.out_dir else repo_root
+
         # Run engine
         from engine.engine import Engine
         eng = Engine(cfg, repo_root, mock=args.mock, baseline_path=args.baseline)
         report = eng.run()
 
-        # Sink wiring stub — Task 8/9 will populate _write_sinks() inside Engine.
-        # The CLI delegates to the engine method so sink logic stays in one place.
-        eng._write_sinks(report)
+        # Dispatch all sinks
+        _dispatch_sinks(report, cfg, args, out_dir)
 
-        # Emit report summary to stdout
+        # Emit report summary to stdout (JSON only — sinks route their output elsewhere)
         print(json.dumps({
             "surface": report["surface"],
             "tested": report["tested"],
