@@ -5,6 +5,7 @@ The test_mock_flow test is the hard contract from the task-7 brief (verbatim).
 """
 import os
 import pytest
+from unittest.mock import patch
 
 from engine.config import load_config
 from engine.engine import Engine
@@ -112,3 +113,53 @@ def test_no_double_counting_dedup(tmp_path):
     # surface is the count of unique (vuln_class, file, line) work units
     assert rep["surface"] >= 1
     assert isinstance(rep["surface"], int)
+
+
+# ---------------------------------------------------------------------------
+# FIX 2 — diff-base ref selection
+# ---------------------------------------------------------------------------
+
+def test_diff_base_pr_uses_supplied_ref(tmp_path):
+    """PR run with --diff-base origin/main must call changed_files_for_diff
+    with 'origin/main', NOT the 'HEAD~1' fallback.
+
+    Monkeypatches changed_files_for_diff to record the base_ref it is called
+    with and returns [] so the engine runs through diff mode with zero surface.
+    Uses mock=True so no real agent calls occur.
+    """
+    (tmp_path / "app.py").write_text("eval(x)\n")
+    cfg = load_config(str(tmp_path), is_pr=True, env={})
+
+    called_with: list[str] = []
+
+    def fake_changed_files(repo_root, base_ref):
+        called_with.append(base_ref)
+        return []
+
+    with patch("engine.engine.changed_files_for_diff", side_effect=fake_changed_files):
+        eng = Engine(cfg, str(tmp_path), mock=True, diff_base="origin/main")
+        eng.run()
+
+    assert called_with == ["origin/main"], (
+        f"Expected changed_files_for_diff called with 'origin/main', got {called_with}"
+    )
+
+
+def test_diff_base_defaults_to_head_tilde1(tmp_path):
+    """Diff mode without --diff-base must fall back to HEAD~1."""
+    (tmp_path / "app.py").write_text("eval(x)\n")
+    cfg = load_config(str(tmp_path), is_pr=False, env={"CBH_SCHEDULED": "1"})
+
+    called_with: list[str] = []
+
+    def fake_changed_files(repo_root, base_ref):
+        called_with.append(base_ref)
+        return []
+
+    with patch("engine.engine.changed_files_for_diff", side_effect=fake_changed_files):
+        eng = Engine(cfg, str(tmp_path), mock=True)  # diff_base=None → HEAD~1 fallback
+        eng.run()
+
+    assert called_with == ["HEAD~1"], (
+        f"Expected changed_files_for_diff called with 'HEAD~1', got {called_with}"
+    )

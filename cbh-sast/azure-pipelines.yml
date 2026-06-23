@@ -123,19 +123,11 @@ jobs:
       #   --scheduled + CBH_SCHEDULED=1 (set by cli.py internally) → mode=diff
       #   neither    → mode=full  (full repo scan, e.g. weekly cron or manual)
       #
-      # PR comment sink:
-      #   The pr_comments sink inside the engine calls post_pr_threads() which
-      #   needs org_url, project, repo_id, and pr_id.  These can be passed as
-      #   environment variables:
-      #     ADO_ORG_URL:    $(System.TeamFoundationCollectionUri)
-      #     ADO_PROJECT:    $(System.TeamProject)
-      #     ADO_REPO_ID:    $(Build.Repository.ID)
-      #     ADO_PR_ID:      $(System.PullRequest.PullRequestId)
-      #   TODO (Task 12 / follow-up): wire these env vars into the CLI so the
-      #   pr_comments sink can consume them without requiring extra CLI flags.
-      #   Until then the pr_comments sink must be enabled in .cbh-sast.yml and
-      #   the sink code reads these env vars directly (or the feature remains
-      #   partially wired and posts no threads silently).
+      # PR comment sink and work-item sink:
+      #   Both sinks are opt-in — enable workitems and/or pr_comments in the
+      #   repo's .cbh-sast.yml.  The required ADO env vars (ADO_ORG_URL,
+      #   ADO_PROJECT, ADO_REPO_ID, ADO_PR_ID, SYSTEM_ACCESSTOKEN) are already
+      #   wired below, so enabling the toggles is all that is needed.
       #
       # Exit code contract:
       #   0 → scan complete, gate passed (or no new high/critical findings)
@@ -149,8 +141,11 @@ jobs:
           FLAGS="$FLAGS --baseline $(Pipeline.Workspace)/cbh-baseline/baseline.json"
 
           if [ "$(Build.Reason)" = "PullRequest" ]; then
-            # PR run: diff mode, scan only changed files
+            # PR run: diff mode scoped to the PR's full change set, not just HEAD~1.
+            # --diff-base uses the merge-base three-dot diff so all commits in the
+            # PR are covered, not only the last commit.
             FLAGS="$FLAGS --is-pr"
+            FLAGS="$FLAGS --diff-base origin/$(System.PullRequest.TargetBranchName)"
           elif [ "$(Build.Reason)" = "Schedule" ]; then
             # Scheduled run: distinguish daily diff vs weekly full by cron display name.
             # Build.CronSchedule.DisplayName is set by ADO to the `displayName:` value

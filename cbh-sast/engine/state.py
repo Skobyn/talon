@@ -7,6 +7,7 @@ surface new findings.  Baseline format: {"fingerprints": [...]}
 
 import json
 import logging
+import pathlib
 
 from engine.fingerprint import fingerprint
 
@@ -54,6 +55,12 @@ class State:
         self._seen.add(fingerprint(finding))
 
     def save(self) -> None:
-        """Persist known fingerprints to the baseline file."""
+        """Persist known fingerprints to the baseline file.
+
+        Creates parent directories if they do not exist, so the first-run
+        baseline path (e.g. a freshly-downloaded pipeline artifact directory)
+        never raises FileNotFoundError.
+        """
+        pathlib.Path(self._path).parent.mkdir(parents=True, exist_ok=True)
         with open(self._path, "w", encoding="utf-8") as fh:
             json.dump({"fingerprints": sorted(self._seen)}, fh, indent=2)

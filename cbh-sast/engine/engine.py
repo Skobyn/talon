@@ -131,11 +131,14 @@ class Engine:
         *,
         mock: bool = False,
         baseline_path: str | None = None,
+        diff_base: str | None = None,
     ) -> None:
         self.cfg = cfg
         self.repo_root = repo_root
         self.mock = mock
         self.parallel = max(1, cfg.parallel)
+        # Git ref to diff against in diff mode.  Falls back to "HEAD~1" when None.
+        self._diff_base: str = diff_base or "HEAD~1"
         # For test injection: if set, overrides the changed_files lookup in diff mode.
         self._changed_files_override: list[str] | None = None
 
@@ -156,7 +159,7 @@ class Engine:
             if self._changed_files_override is not None:
                 changed_files = self._changed_files_override
             else:
-                changed_files = changed_files_for_diff(self.repo_root, "HEAD~1")
+                changed_files = changed_files_for_diff(self.repo_root, self._diff_base)
 
         return enumerate_surface(
             self.repo_root,

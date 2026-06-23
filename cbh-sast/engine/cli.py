@@ -137,6 +137,9 @@ def main(argv=None) -> int:
                     help="Mark this as a scheduled run (forces diff mode via CBH_SCHEDULED=1)")
     ap.add_argument("--is-pr", action="store_true",
                     help="Mark this as a PR run (forces diff mode)")
+    ap.add_argument("--diff-base", default=None, metavar="REF",
+                    help="Git ref to diff against in diff mode (e.g. origin/main). "
+                         "Defaults to HEAD~1 when not provided.")
     ap.add_argument(
         "--out-dir",
         default=None,
@@ -173,7 +176,12 @@ def main(argv=None) -> int:
 
         # Run engine
         from engine.engine import Engine
-        eng = Engine(cfg, repo_root, mock=args.mock, baseline_path=args.baseline)
+        eng = Engine(
+            cfg, repo_root,
+            mock=args.mock,
+            baseline_path=args.baseline,
+            diff_base=args.diff_base,
+        )
         report = eng.run()
 
         # Dispatch all sinks

@@ -1,5 +1,6 @@
 import os
-from engine.config import load_config
+import pytest
+from engine.config import load_config, _parse_yaml_subset
 
 def test_defaults_when_no_file(tmp_path):
     cfg = load_config(str(tmp_path), is_pr=False, env={})
@@ -30,3 +31,18 @@ def test_sarif_and_summary_always_forced_on(tmp_path):
     cfg = load_config(str(tmp_path), is_pr=False, env={})
     assert cfg.sinks["sarif"] is True
     assert cfg.sinks["summary"] is True
+
+
+def test_mixed_block_raises_value_error():
+    """A block key with BOTH list items AND key: value children must raise ValueError.
+
+    Regression guard for FIX 5: the guard in _parse_yaml_subset that prevents
+    mixed-content blocks has no test, so a refactor could silently drop it.
+    """
+    mixed_yaml = (
+        "bad_block:\n"
+        "  - item_one\n"
+        "  child_key: scalar_value\n"
+    )
+    with pytest.raises(ValueError, match="Mixed-content block"):
+        _parse_yaml_subset(mixed_yaml)
