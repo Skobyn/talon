@@ -16,10 +16,11 @@ Usage (CLI):
 from __future__ import annotations
 
 import os
+import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
-from engine.config import Config, load_config
+from engine.config import Config
 from engine.scope import PathScope
 from engine.code_surface import enumerate_surface, changed_files_for_diff
 from engine.agent import run_agent, extract_json
@@ -211,23 +212,36 @@ class Engine:
     # Phase 4: validate (adversarial)
     # ------------------------------------------------------------------
 
-    def _validate_agent(self, candidate: dict) -> dict:
+    def _validate_agent(self, candidate: tuple[dict, dict]) -> dict:
         """Adversarially re-read a candidate finding; default to NOT vulnerable.
 
+        Parameters
+        ----------
+        candidate:
+            A ``(unit, hunt_verdict)`` pair.  The hunt verdict carries the
+            claimed ``evidence`` / ``severity`` that the adversarial validator
+            must see in order to be skeptical of it — validating blind (without
+            the claimed evidence) would defeat the purpose of an adversarial
+            re-read.
+
         In mock mode: look up MOCK_VALIDATE by (file_basename, vuln_class).
-        In live mode: run a skeptical re-read agent.
+        In live mode: run a skeptical re-read agent with the claimed evidence.
         """
-        basename = os.path.basename(candidate.get("file", ""))
-        vuln_class = candidate.get("vuln_class", "")
+        unit, hunt_verdict = candidate
+        basename = os.path.basename(unit.get("file", ""))
+        vuln_class = unit.get("vuln_class", "")
 
         if self.mock:
             return MOCK_VALIDATE.get((basename, vuln_class), {"real": False, "reason": "mock-default"})
 
+        claimed_evidence = str(hunt_verdict.get("evidence", ""))[:400]
+        claimed_severity = hunt_verdict.get("severity", "unknown")
         task = (
             f"Adversarially verify a claimed finding (be skeptical — default to false positive if unproven). "
-            f"Claim: {vuln_class} at {candidate['file']} line {candidate.get('line', '?')}. "
-            f"Reported evidence: {str(candidate.get('evidence', ''))[:400]}. "
-            f"Independently re-read the source. Is the exploit path demonstrable from the source alone? "
+            f"Claim: {vuln_class} ({claimed_severity}) at {unit.get('file')} line {unit.get('line', '?')}. "
+            f"The hunt agent's claimed evidence was: {claimed_evidence}. "
+            f"Independently re-read the source — do NOT trust the claimed evidence, verify it yourself. "
+            f"Is the exploit path demonstrable from the source alone? "
             f"End with a fenced JSON block "
             '`{"real": bool, "severity": "info|low|medium|high|critical", "reason": "<why>"}`.'
         )
@@ -260,7 +274,10 @@ class Engine:
                 try:
                     results.append((it, fut.result()))
                 except Exception as e:
-                    self._log(f"worker error on {it.get('file')}: {e}")
+                    # it may be a WorkUnit dict (hunt) or a (unit, verdict) tuple (validate)
+                    unit = it[0] if isinstance(it, tuple) else it
+                    label = unit.get("file") if isinstance(unit, dict) else unit
+                    self._log(f"worker error on {label}: {e}")
                     results.append((it, {}))
         return results
 
@@ -359,7 +376,9 @@ class Engine:
     # ------------------------------------------------------------------
 
     def _log(self, msg: str) -> None:
-        print(f"[cbh-sast] {msg}")
+        # Logs go to stderr so the CLI's structured JSON summary on stdout stays
+        # clean and parseable by the pipeline.
+        print(f"[cbh-sast] {msg}", file=sys.stderr)
 
     # ------------------------------------------------------------------
     # Public: run()
@@ -394,17 +413,26 @@ class Engine:
         candidates = [(unit, hv) for unit, hv in hunt_pairs if hv.get("vulnerable")]
         self._log(f"validating {len(candidates)} candidate(s)")
 
-        # Build a temporary map keyed on id(unit) for O(1) validate lookup
+        # Build a temporary map keyed on id(unit) for O(1) validate lookup.
+        # We pass the full (unit, hunt_verdict) pair into _validate_agent so the
+        # adversarial validator sees the hunt's claimed evidence/severity.
         validate_map: dict[int, dict] = {}
         if candidates:
-            candidate_units = [unit for unit, _ in candidates]
-            val_pairs = self._run_parallel(self._validate_agent, candidate_units)
-            for unit, vv in val_pairs:
+            val_pairs = self._run_parallel(self._validate_agent, candidates)
+            for (unit, _hv), vv in val_pairs:
                 validate_map[id(unit)] = vv
 
         # --- Phase 5: assemble + dedup ---
         confirmed, new = self._assemble_and_dedup(to_hunt, hunt_pairs, validate_map)
         self._log(f"confirmed={len(confirmed)} new={len(new)}")
+
+        # Persist the baseline so cross-run dedup works: new findings' fingerprints
+        # were .add()-ed in _assemble_and_dedup; without this save() the on-disk
+        # baseline never changes and every run re-reports the same findings as new.
+        try:
+            self._state.save()
+        except OSError as e:
+            self._log(f"warning: could not persist baseline: {e}")
 
         # --- Phase 6: gate ---
         gate_failed = self._gate(new)

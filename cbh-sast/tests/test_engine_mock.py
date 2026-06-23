@@ -58,18 +58,50 @@ def test_finding_schema(tmp_path):
 
 
 def test_diff_mode_passes_changed_files(tmp_path):
-    """In diff mode, only changed_files are enumerated."""
+    """In diff mode, only changed_files are enumerated.
+
+    NOTE: this exercises the ``_changed_files_override`` test seam, NOT the real
+    git-diff path (``changed_files_for_diff``). A real-git integration test is
+    deferred to a later task.
+    """
     (tmp_path / "app.py").write_text("eval(x)\n")
     (tmp_path / "clean.py").write_text("print('hello')\n")
     cfg = load_config(str(tmp_path), is_pr=False, env={})
     cfg.mode = "diff"
-    # Patch changed_files in the Engine._enumerate by writing a fake git diff
-    # We do this by testing that a "diff" mode Engine with an empty changed_files
-    # produces surface=0.
     eng = Engine(cfg, str(tmp_path), mock=True)
     eng._changed_files_override = []  # signal to use empty list
     rep = eng.run()
     assert rep["surface"] == 0
+
+
+def test_cross_run_dedup_persists_baseline(tmp_path):
+    """Cross-run dedup: a finding reported new on run 1 must NOT be new on run 2.
+
+    This is the regression test that should have caught the missing
+    State.save() call — without persistence, every run re-reports the same
+    finding as new. Both runs use the SAME baseline path and mock mode so the
+    test is offline and deterministic.
+    """
+    (tmp_path / "app.py").write_text("eval(x)\n")
+    baseline = str(tmp_path / "baseline.json")
+    cfg = load_config(str(tmp_path), is_pr=False, env={})
+
+    # --- Run 1: finding is new, baseline gets persisted ---
+    rep1 = Engine(cfg, str(tmp_path), mock=True, baseline_path=baseline).run()
+    assert len(rep1["new"]) >= 1
+    assert os.path.isfile(baseline), "baseline file was never written"
+    first_fp = rep1["new"][0]["fingerprint"]
+
+    # --- Run 2: SAME baseline path, same finding -> must NOT be new ---
+    cfg2 = load_config(str(tmp_path), is_pr=False, env={})
+    rep2 = Engine(cfg2, str(tmp_path), mock=True, baseline_path=baseline).run()
+    # Still confirmed (it is still a real finding)...
+    assert any(f["fingerprint"] == first_fp for f in rep2["confirmed"])
+    # ...but NOT reported as new the second time.
+    assert all(f["fingerprint"] != first_fp for f in rep2["new"]), \
+        "previously-seen finding was re-reported as new (cross-run dedup broken)"
+    # With no new high/critical findings, the gate must not trip on run 2.
+    assert rep2["gate_failed"] is False
 
 
 def test_no_double_counting_dedup(tmp_path):
