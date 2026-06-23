@@ -112,12 +112,6 @@ def _http_existing_workitem(existing_id: int = 99) -> FakeHttp:
     return http
 
 
-def _http_error_then_success(new_id: int = 888) -> FakeHttp:
-    """WIQL fails (500) for the first finding, succeeds for the second."""
-    http = FakeHttp()
-    return http  # We'll use a more manual approach below
-
-
 # ---------------------------------------------------------------------------
 # Import the module under test (will fail until implemented — that's fine)
 # ---------------------------------------------------------------------------
@@ -305,7 +299,8 @@ class TestResilience:
         call_count = [0]
 
         class ErrorThenSuccessHttp:
-            calls: list[dict] = []
+            def __init__(self):
+                self.calls: list[dict] = []
 
             def post(self, url, **kwargs):
                 self.calls.append({"method": "POST", "url": url, **kwargs})
@@ -318,7 +313,6 @@ class TestResilience:
                 return FakeResponse({"id": 555})
 
         http = ErrorThenSuccessHttp()
-        http.calls = []
         result = create_or_update_bugs(
             [FINDING_NEW, FINDING_EXISTING],
             org_url=ORG_URL,
@@ -336,7 +330,8 @@ class TestResilience:
         call_count = [0]
 
         class ErrorOnCreateHttp:
-            calls: list[dict] = []
+            def __init__(self):
+                self.calls: list[dict] = []
 
             def post(self, url, **kwargs):
                 self.calls.append({"method": "POST", "url": url, **kwargs})
@@ -351,7 +346,6 @@ class TestResilience:
                 return FakeResponse({"id": 666})
 
         http = ErrorOnCreateHttp()
-        http.calls = []
         result = create_or_update_bugs(
             [FINDING_NEW, FINDING_EXISTING],
             org_url=ORG_URL,
@@ -360,6 +354,54 @@ class TestResilience:
             http=http,
         )
         assert 666 in result
+
+    def test_wiql_non_2xx_does_not_create_and_continues(self):
+        """A non-2xx WIQL (dedup) response must NOT trigger a create POST.
+
+        Regression guard: a transient WIQL failure must not be mistaken for a
+        "clean miss", which would create a duplicate Bug it cannot dedup. The
+        finding with the failing WIQL is skipped; the next finding proceeds.
+        """
+        call_count = [0]
+
+        class WiqlFailsThenSucceedsHttp:
+            def __init__(self):
+                self.calls: list[dict] = []
+
+            def post(self, url, **kwargs):
+                self.calls.append({"method": "POST", "url": url, **kwargs})
+                call_count[0] += 1
+                if "wiql" in url and call_count[0] == 1:
+                    # WIQL dedup check fails (500) for finding 1
+                    return FakeResponse({"error": "server error"}, status_code=500)
+                if "wiql" in url:
+                    # WIQL clean miss for finding 2
+                    return FakeResponse({"workItems": []})
+                # Any $Bug create returns an id
+                return FakeResponse({"id": 444})
+
+        http = WiqlFailsThenSucceedsHttp()
+        result = create_or_update_bugs(
+            [FINDING_NEW, FINDING_EXISTING],
+            org_url=ORG_URL,
+            project=PROJECT,
+            token=TOKEN,
+            http=http,
+        )
+        # No $Bug create POST may exist for the finding whose WIQL failed.
+        # Finding 1 (FINDING_NEW) WIQL failed -> skipped, so its Title must
+        # never appear in any create body. Finding 2 created id 444.
+        create_calls = [c for c in http.calls if "$Bug" in c["url"]]
+        # Exactly one create — for the second finding only
+        assert len(create_calls) == 1
+        body = create_calls[0].get("json", [])
+        titles = [op["value"] for op in body if op.get("path") == "/fields/System.Title"]
+        assert len(titles) == 1
+        # The created Bug is for FINDING_EXISTING, NOT the WIQL-failed FINDING_NEW
+        assert FINDING_EXISTING["file"] in titles[0]
+        assert FINDING_NEW["file"] not in titles[0]
+        # The batch continued: the second finding's id was returned
+        assert result == [444]
 
 
 class TestWiqlQuery:

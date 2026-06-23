@@ -64,9 +64,24 @@ def _workitem_create_url(org_url: str, project: str) -> str:
     return f"{org_url}/{project}/_apis/wit/workitems/$Bug?{_API_VERSION}"
 
 
+class WiqlQueryError(RuntimeError):
+    """Raised when the WIQL dedup query fails (non-2xx response).
+
+    A dedup-check failure must NOT be treated as a "clean miss"; the caller
+    catches this and SKIPS creating a Bug for the finding, so a transient
+    WIQL outage cannot pile up duplicate work items.
+    """
+
+
 def _find_existing(fingerprint: str, *, org_url: str, project: str,
                    token: str, http: Any) -> int | None:
-    """Return an existing work-item id if one is tagged with *fingerprint*, else None."""
+    """Return an existing work-item id if one is tagged with *fingerprint*.
+
+    Returns ``None`` ONLY on a clean miss (HTTP ok, empty ``workItems``).
+    Raises :class:`WiqlQueryError` on a non-2xx response so the caller can
+    distinguish "no duplicate exists" from "we could not check for duplicates"
+    and avoid creating spurious duplicate Bugs.
+    """
     url = _wiql_url(org_url, project)
     query = (
         f"SELECT [System.Id] FROM workitems "
@@ -74,11 +89,7 @@ def _find_existing(fingerprint: str, *, org_url: str, project: str,
     )
     resp = http.post(url, headers=_headers(token), json={"query": query})
     if not resp.ok:
-        logger.warning(
-            "cbh-sast: WIQL query returned HTTP %s (fingerprint=%s)",
-            resp.status_code, fingerprint,
-        )
-        return None
+        raise WiqlQueryError(f"WIQL query returned HTTP {resp.status_code}")
     items = resp.json().get("workItems") or []
     if items:
         return items[0]["id"]
