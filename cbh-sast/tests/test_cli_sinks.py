@@ -380,3 +380,85 @@ class TestPrCommentsSink:
         assert call_kwargs.get("repo_id") == ADO_ENV_FULL["ADO_REPO_ID"]
         assert call_kwargs.get("pr_id") == int(ADO_ENV_FULL["ADO_PR_ID"])
         assert call_kwargs.get("token") == FAKE_TOKEN
+
+
+# ---------------------------------------------------------------------------
+# D. Sink errors must NOT mask the gate exit code (regression)
+# ---------------------------------------------------------------------------
+
+class TestSinkErrorsDoNotMaskGate:
+    """A raising ADO sink must be isolated: it must NOT flip a gate_failed=True
+    run (exit 2) into an internal-error run (exit 1) via main()'s catch-all.
+
+    The mock fixture `eval(x)` confirms an rce/high finding that is new against
+    an empty baseline, so the gate trips and the expected exit code is 2.
+    """
+
+    def test_workitems_exception_does_not_mask_gate(self, tmp_path):
+        """create_or_update_bugs raising must NOT change exit 2 -> 1; SARIF written."""
+        vuln_repo = tmp_path / "repo"
+        vuln_repo.mkdir()
+        (vuln_repo / "app.py").write_text("eval(x)\n")
+        out_dir = tmp_path / "out"
+        out_dir.mkdir()
+
+        cfg = _make_cfg(workitems=True)
+        boom = MagicMock(side_effect=RuntimeError("ADO down"))
+        with patch("engine.config.load_config", return_value=cfg), \
+             patch("engine.sinks.ado_workitems.create_or_update_bugs", boom):
+            code = _run_main(
+                ["--repo", str(vuln_repo), "--mock", "--out-dir", str(out_dir)],
+                extra_env=ADO_ENV_FULL,
+            )
+        # The gate tripped (exit 2) and the sink error must NOT mask it as exit 1.
+        assert code == 2, f"expected gate exit 2, got {code}"
+        boom.assert_called_once()
+        # SARIF/summary were written before the failing sink ran.
+        assert (out_dir / "cbh-sast-results.sarif").exists()
+        assert (out_dir / "cbh-sast-report.md").exists()
+
+    def test_pr_comments_exception_does_not_mask_gate(self, tmp_path):
+        """post_pr_threads raising must NOT change exit 2 -> 1; SARIF written."""
+        vuln_repo = tmp_path / "repo"
+        vuln_repo.mkdir()
+        (vuln_repo / "app.py").write_text("eval(x)\n")
+        out_dir = tmp_path / "out"
+        out_dir.mkdir()
+
+        # Force mode="full" so the engine scans the file and the gate trips:
+        # --is-pr (which gates the PR-comments sink) is supplied independently
+        # of cfg.mode, so we can keep the gate active in this offline test
+        # without a real git diff. The pr_comments sink still fires because
+        # args.is_pr is True.
+        cfg = _make_cfg(pr_comments=True, is_pr=False)  # is_pr=False -> mode="full"
+        boom = MagicMock(side_effect=RuntimeError("ADO down"))
+        with patch("engine.config.load_config", return_value=cfg), \
+             patch("engine.sinks.pr_comments.post_pr_threads", boom):
+            code = _run_main(
+                ["--repo", str(vuln_repo), "--mock", "--out-dir", str(out_dir), "--is-pr"],
+                extra_env=ADO_ENV_FULL,
+            )
+        assert code == 2, f"expected gate exit 2, got {code}"
+        boom.assert_called_once()
+        assert (out_dir / "cbh-sast-results.sarif").exists()
+        assert (out_dir / "cbh-sast-report.md").exists()
+
+    def test_workitems_exception_token_not_on_stdout(self, tmp_path, capsys):
+        """Even when the sink raises, the token must never reach stdout."""
+        vuln_repo = tmp_path / "repo"
+        vuln_repo.mkdir()
+        (vuln_repo / "app.py").write_text("eval(x)\n")
+        out_dir = tmp_path / "out"
+        out_dir.mkdir()
+
+        cfg = _make_cfg(workitems=True)
+        boom = MagicMock(side_effect=RuntimeError("ADO down"))
+        with patch("engine.config.load_config", return_value=cfg), \
+             patch("engine.sinks.ado_workitems.create_or_update_bugs", boom):
+            _run_main(
+                ["--repo", str(vuln_repo), "--mock", "--out-dir", str(out_dir)],
+                extra_env=ADO_ENV_FULL,
+            )
+        captured = capsys.readouterr()
+        assert FAKE_TOKEN not in captured.out
+        assert FAKE_TOKEN not in captured.err

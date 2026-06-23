@@ -49,12 +49,19 @@ def _dispatch_sinks(report, cfg, args, out_dir: str) -> None:
         token = os.environ.get("SYSTEM_ACCESSTOKEN", "")
         if org_url and project and token:
             from engine.sinks.ado_workitems import create_or_update_bugs
-            create_or_update_bugs(
-                report["new"],
-                org_url=org_url,
-                project=project,
-                token=token,
-            )
+            # Isolate sink errors: a network/auth/parse failure here must NOT
+            # propagate to main()'s catch-all (which would return exit 1 and
+            # mask a gate_failed=True run that should return 2). Only `exc` is
+            # interpolated — the token is never part of the message.
+            try:
+                create_or_update_bugs(
+                    report["new"],
+                    org_url=org_url,
+                    project=project,
+                    token=token,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("cbh-sast: workitems sink error — skipping: %s", exc)
         else:
             logger.warning(
                 "cbh-sast: workitems sink enabled but ADO_ORG_URL, ADO_PROJECT, "
@@ -70,25 +77,39 @@ def _dispatch_sinks(report, cfg, args, out_dir: str) -> None:
         repo_id = os.environ.get("ADO_REPO_ID", "")
         pr_id_str = os.environ.get("ADO_PR_ID", "")
         token = os.environ.get("SYSTEM_ACCESSTOKEN", "")
-        if org_url and project and repo_id and pr_id_str and token:
+        # Parse ADO_PR_ID up front. A malformed value is a guard-and-skip
+        # (not a `return`) so _dispatch_sinks stays a sequential dispatch and
+        # any sink added after this block still runs.
+        pr_id: int | None = None
+        pr_id_malformed = False
+        if pr_id_str:
             try:
                 pr_id = int(pr_id_str)
             except ValueError:
+                pr_id_malformed = True
                 logger.warning(
                     "cbh-sast: pr_comments sink: ADO_PR_ID=%r is not a valid integer — skipping",
                     pr_id_str,
                 )
-                return
+
+        if org_url and project and repo_id and token and pr_id is not None:
             from engine.sinks.pr_comments import post_pr_threads
-            post_pr_threads(
-                report["new"],
-                org_url=org_url,
-                project=project,
-                repo_id=repo_id,
-                pr_id=pr_id,
-                token=token,
-            )
-        else:
+            # Isolate sink errors (see workitems note above): never let a sink
+            # failure flip the gate exit code. Only `exc` is interpolated.
+            try:
+                post_pr_threads(
+                    report["new"],
+                    org_url=org_url,
+                    project=project,
+                    repo_id=repo_id,
+                    pr_id=pr_id,
+                    token=token,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("cbh-sast: pr_comments sink error — skipping: %s", exc)
+        elif not pr_id_malformed:
+            # Skip this generic warning if we already warned about a malformed
+            # ADO_PR_ID above (avoid a duplicate, less-specific message).
             logger.warning(
                 "cbh-sast: pr_comments sink enabled with --is-pr but one or more of "
                 "ADO_ORG_URL, ADO_PROJECT, ADO_REPO_ID, ADO_PR_ID, SYSTEM_ACCESSTOKEN "
