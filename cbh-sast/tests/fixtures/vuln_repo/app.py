@@ -53,6 +53,10 @@ def parse_config(raw_yaml):
     return yaml.load(raw_yaml)             # vuln_class=deserialization  (no SafeLoader)
 
 
+# -- Secret: hardcoded AWS access key ID --------------------------------------
+# Matches SINK_PATTERNS secret rule: AKIA[0-9A-Z]{16}
+AWS_KEY = "AKIAIOSFODNN7EXAMPLE12AB"  # vuln_class=secret
+
 # -- Secret: hardcoded database connection string with embedded credentials ---
 # Matches SINK_PATTERNS secret rule: //[^/]+:[^@/]+@
 DB_URL = "postgresql://admin:s3cr3tpassword@db.internal/appdb"  # vuln_class=secret

@@ -61,10 +61,27 @@ def test_vuln_repo_recall_required_classes():
 
 
 def test_vuln_repo_rce_python():
-    """RECALL: rce — os.system and eval sinks in app.py are surfaced."""
+    """RECALL: rce — BOTH os.system and bare eval sinks in app.py are surfaced.
+
+    Asserts two distinct rce snippets so a future break of either the
+    `\\beval\\(` pattern or the `os\\.system\\(` pattern is caught here.
+    """
     units = _surface(VULN_REPO)
+    rce_app = [
+        u for u in units
+        if u["vuln_class"] == "rce" and os.path.basename(u["file"]) == "app.py"
+    ]
     rce_files = {os.path.basename(u["file"]) for u in units if u["vuln_class"] == "rce"}
     assert "app.py" in rce_files, f"rce not found in app.py; rce files: {rce_files}"
+
+    snippets = [u["snippet"] for u in rce_app]
+    assert len(rce_app) >= 2, f"Expected >=2 rce hits in app.py; got: {snippets}"
+    assert any("eval(" in s for s in snippets), (
+        f"Expected a bare eval( rce hit in app.py; got: {snippets}"
+    )
+    assert any("os.system" in s for s in snippets), (
+        f"Expected an os.system rce hit in app.py; got: {snippets}"
+    )
 
 
 def test_vuln_repo_rce_js():
@@ -124,6 +141,20 @@ def test_vuln_repo_secret_connection_string():
     snippets = [u["snippet"] for u in secrets]
     assert any("postgresql://" in s or "://" in s for s in snippets), (
         f"Expected a connection-string secret hit; got: {snippets}"
+    )
+
+
+def test_vuln_repo_secret_aws_key():
+    """RECALL: secret — hardcoded AWS access key ID (AKIA...) is surfaced.
+
+    Exercises the AKIA[0-9A-Z]{16} pattern directly so a future break of it
+    is caught here (the connection-string case alone would mask it).
+    """
+    units = _surface(VULN_REPO)
+    secrets = [u for u in units if u["vuln_class"] == "secret"]
+    snippets = [u["snippet"] for u in secrets]
+    assert any("AKIA" in s for s in snippets), (
+        f"Expected an AKIA AWS-key secret hit; got: {snippets}"
     )
 
 

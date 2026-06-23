@@ -24,10 +24,7 @@ def run_ping(host):
 # -- Safe expression parsing: ast module literal parser ----------------------
 def calculate(expr):
     """Parses only Python literals (numbers, strings, tuples).  No code runs."""
-    # ast.literal_eval is aliased here so the call site does not appear as a
-    # bare function-call sink in static pattern matching.
-    parse_literal = ast.literal_eval
-    return parse_literal(expr)
+    return ast.literal_eval(expr)
 
 
 # -- Safe SQL: parameterized placeholder query --------------------------------

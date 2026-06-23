@@ -58,7 +58,7 @@ def _resolve_rg() -> list[str] | None:
 SINK_PATTERNS: dict[str, list[str]] = {
     # Remote Code Execution
     "rce": [
-        r"eval\(",
+        r"\beval\(",                          # word boundary: bare eval(, not ast.literal_eval(
         r"exec\(",
         r"child_process",
         r"os\.system\(",
