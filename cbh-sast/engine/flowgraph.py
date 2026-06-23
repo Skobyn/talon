@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections import deque
 
 _WORD = re.compile(r"[A-Za-z_]\w*")
 _DEF = re.compile(r"\b(?:def|function|class|func)\s+([A-Za-z_]\w*)")
@@ -33,3 +34,29 @@ def build_reference_graph(files: dict[str, str]) -> dict[str, set[str]]:
             if tokens_of[b] & a_words:
                 graph[a].add(b)
     return graph
+
+
+def reachable(
+    graph: dict[str, set[str]],
+    src: str,
+    dst: str,
+    max_depth: int,
+) -> list[str] | None:
+    """Return the node path src..dst (inclusive) within max_depth edges, or None."""
+    if src == dst:
+        return [src]
+    visited = {src}
+    queue: deque[list[str]] = deque([[src]])
+    while queue:
+        path = queue.popleft()
+        if len(path) - 1 >= max_depth:
+            continue
+        for nb in graph.get(path[-1], ()):
+            if nb in visited:
+                continue
+            new_path = path + [nb]
+            if nb == dst:
+                return new_path
+            visited.add(nb)
+            queue.append(new_path)
+    return None

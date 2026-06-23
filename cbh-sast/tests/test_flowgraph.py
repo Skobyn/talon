@@ -14,3 +14,13 @@ def test_build_reference_graph_edges_on_module_and_symbol():
     assert "/r/unrelated.py" not in graph["/r/handler.py"]
     # no self edges
     assert "/r/handler.py" not in graph["/r/handler.py"]
+
+
+def test_reachable_respects_depth_and_returns_path():
+    graph = {"a": {"b"}, "b": {"c"}, "c": set()}
+    assert fg.reachable(graph, "a", "a", 3) == ["a"]
+    assert fg.reachable(graph, "a", "c", 3) == ["a", "b", "c"]
+    # c is 2 edges from a; depth 1 must not reach it
+    assert fg.reachable(graph, "a", "c", 1) is None
+    # unknown node
+    assert fg.reachable(graph, "a", "z", 3) is None
