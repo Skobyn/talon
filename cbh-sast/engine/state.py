@@ -1,0 +1,46 @@
+"""
+state.py — baseline dedup state for cbh-sast.
+
+Persists known finding fingerprints to a JSON file so re-runs only
+surface new findings.  Baseline format: {"fingerprints": [...]}
+"""
+
+import json
+import os
+
+from engine.fingerprint import fingerprint
+
+
+class State:
+    """Track which findings have already been seen.
+
+    Parameters
+    ----------
+    baseline_path:
+        Path to the JSON baseline file.  May not exist yet (first run).
+    """
+
+    def __init__(self, baseline_path: str) -> None:
+        self._path = baseline_path
+        self._seen: set[str] = set()
+
+    def load(self) -> None:
+        """Read baseline from disk.  Missing file → empty set (never crash)."""
+        if not os.path.exists(self._path):
+            return
+        with open(self._path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        self._seen = set(data.get("fingerprints", []))
+
+    def is_new(self, finding: dict) -> bool:
+        """Return True iff this finding's fingerprint is not yet known."""
+        return fingerprint(finding) not in self._seen
+
+    def add(self, finding: dict) -> None:
+        """Record a finding's fingerprint as known."""
+        self._seen.add(fingerprint(finding))
+
+    def save(self) -> None:
+        """Persist known fingerprints to the baseline file."""
+        with open(self._path, "w", encoding="utf-8") as fh:
+            json.dump({"fingerprints": sorted(self._seen)}, fh, indent=2)
