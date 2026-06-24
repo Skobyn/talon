@@ -68,6 +68,23 @@ def _build_summary(report: dict[str, Any]) -> str:
     else:
         lines += ["## Findings", "", "_No confirmed findings._", ""]
 
+    flows = [f for f in confirmed if f.get("flow")]
+    if flows:
+        lines += ["## Taint Flows", ""]
+        for f in flows:
+            flow = f["flow"]
+            src = flow["source"]
+            sink = flow["sink"]
+            chain = " → ".join(_esc(p) for p in flow.get("candidate_files", []))
+            lines.append(
+                f"- **{_esc(f.get('vuln_class', ''))}** "
+                f"`{_esc(src.get('kind', ''))}` "
+                f"{_esc(src.get('file', ''))}:{_esc(src.get('line', ''))} "
+                f"→ … → {_esc(sink.get('file', ''))}:{_esc(sink.get('line', ''))}  \n"
+                f"  path: {chain}"
+            )
+        lines.append("")
+
     return "\n".join(lines)
 
 

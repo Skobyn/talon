@@ -249,3 +249,27 @@ def test_write_summary_escapes_pipe_in_cells():
         assert unescaped == 5, (
             f"Expected 5 unescaped pipes (4 columns) but found {unescaped} in: {row}"
         )
+
+
+def test_summary_renders_flow_chain():
+    from engine.sinks.summary import _build_summary
+
+    report = {
+        "surface": 1, "tested": 0,
+        "confirmed": [{
+            "file": "db.py", "line": 9, "vuln_class": "sqli", "rule": "sqli/taint",
+            "severity": "high",
+            "flow": {
+                "source": {"file": "handler.py", "line": 2, "kind": "http-param"},
+                "sink": {"file": "db.py", "line": 9},
+                "candidate_files": ["handler.py", "util.py", "db.py"],
+                "path_len": 2,
+            },
+        }],
+        "new": [], "gate_failed": False,
+    }
+    md = _build_summary(report)
+    assert "## Taint Flows" in md
+    assert "handler.py:2" in md
+    assert "→" in md
+    assert "db.py:9" in md
