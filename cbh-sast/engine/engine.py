@@ -22,11 +22,12 @@ from typing import Any
 
 from engine.config import Config
 from engine.scope import PathScope
-from engine.code_surface import enumerate_surface, changed_files_for_diff
+from engine.code_surface import enumerate_surface, changed_files_for_diff, enumerate_sources
 from engine.agent import run_agent, extract_json
 from engine import skill_map as SM
-from engine.fingerprint import fingerprint
+from engine.fingerprint import fingerprint, flow_fingerprint
 from engine.state import State
+from engine.flowgraph import build_reference_graph, pair_sources_sinks
 
 # ---------------------------------------------------------------------------
 # Priority ranking table (copied from DAST engine/engine.py CLASS_WEIGHT)
@@ -98,6 +99,10 @@ MOCK_VALIDATE: dict[tuple[str, str], dict] = {
         "reason": "confirmed: eval() on a variable allows arbitrary code execution",
     },
 }
+
+# Flow mock fixtures, keyed (source_basename, sink_basename, vuln_class).
+MOCK_FLOW_HUNT: dict[tuple[str, str, str], dict] = {}
+MOCK_FLOW_VALIDATE: dict[tuple[str, str, str], dict] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -253,6 +258,64 @@ class Engine:
             self._log(f"validate agent error: {r['error']}")
             return {"real": False, "reason": f"verify error: {r['error']}"}
         return extract_json(r["result"]) or {"real": False, "reason": "no verdict"}
+
+    @staticmethod
+    def _flow_key(flow: dict) -> tuple[str, str, str]:
+        return (
+            os.path.basename(flow["source"]["file"]),
+            os.path.basename(flow["sink"]["file"]),
+            flow.get("vuln_class", ""),
+        )
+
+    def _hunt_flow_agent(self, flow: dict) -> dict:
+        """Prove/refute a candidate taint flow. Mock: MOCK_FLOW_HUNT lookup."""
+        if self.mock:
+            return MOCK_FLOW_HUNT.get(self._flow_key(flow), {"vulnerable": False})
+
+        src, sink = flow["source"], flow["sink"]
+        task = (
+            f"Tainted data enters at {src['kind']} in {src['file']} line {src['line']}. "
+            f"A {flow['vuln_class']} sink is at {sink['file']} line {sink['line']}. "
+            f"It may flow through these files: {', '.join(flow['candidate_files'])}. "
+            f"Read them and decide if there is an UNBROKEN, UNSANITIZED path from "
+            f"the source to the sink. Show each hop. Only claim a finding you can "
+            f"prove from the source. End with a fenced JSON block "
+            '`{"vulnerable": bool, "severity": "info|low|medium|high|critical", '
+            '"evidence": ["<hop>", ...], "rule": "<rule-id>", "sanitized": bool}`.'
+        )
+        r = run_agent(task, model=self.cfg.model)
+        if r.get("error"):
+            self._log(f"flow-hunt agent error ({sink['file']}): {r['error']}")
+            return {"vulnerable": False}
+        return extract_json(r["result"]) or {"vulnerable": False}
+
+    def _validate_flow_agent(self, candidate: tuple[dict, dict]) -> dict:
+        """Adversarially re-trace a flow; a single sanitizer kills it."""
+        flow, hunt_verdict = candidate
+        if self.mock:
+            return MOCK_FLOW_VALIDATE.get(
+                self._flow_key(flow), {"real": False, "reason": "mock-default", "broken_at": None}
+            )
+
+        src, sink = flow["source"], flow["sink"]
+        claimed = str(hunt_verdict.get("evidence", ""))[:400]
+        task = (
+            f"Adversarially verify a claimed taint flow (be skeptical — default to "
+            f"false positive if unproven). A SINGLE effective sanitizer or validator "
+            f"on ANY hop breaks the flow. Claim: {flow['vuln_class']} from {src['kind']} "
+            f"at {src['file']}:{src['line']} reaching {sink['file']}:{sink['line']}. "
+            f"Candidate files: {', '.join(flow['candidate_files'])}. "
+            f"The hunt agent's claimed hops were: {claimed}. "
+            f"Independently re-read the source — do NOT trust the claim. "
+            f"End with a fenced JSON block "
+            '`{"real": bool, "severity": "info|low|medium|high|critical", '
+            '"reason": "<why>", "broken_at": "<file:line or null>"}`.'
+        )
+        r = run_agent(task, model=self.cfg.model)
+        if r.get("error"):
+            self._log(f"flow-validate agent error: {r['error']}")
+            return {"real": False, "reason": f"verify error: {r['error']}", "broken_at": None}
+        return extract_json(r["result"]) or {"real": False, "reason": "no verdict", "broken_at": None}
 
     # ------------------------------------------------------------------
     # Parallel runner (adapted from DAST engine/engine.py _run_parallel)
