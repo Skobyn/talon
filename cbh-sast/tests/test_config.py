@@ -46,3 +46,18 @@ def test_mixed_block_raises_value_error():
     )
     with pytest.raises(ValueError, match="Mixed-content block"):
         _parse_yaml_subset(mixed_yaml)
+
+
+def test_flow_config_defaults_and_overrides(tmp_path):
+    cfg = load_config(str(tmp_path), is_pr=False, env={})
+    assert cfg.max_flows == 20
+    assert cfg.flow_depth == 3
+    assert cfg.enable_flows is True
+
+    (tmp_path / ".cbh-sast.yml").write_text(
+        "max_flows: 5\nflow_depth: 2\nenable_flows: false\n", encoding="utf-8"
+    )
+    cfg2 = load_config(str(tmp_path), is_pr=False, env={})
+    assert cfg2.max_flows == 5
+    assert cfg2.flow_depth == 2
+    assert cfg2.enable_flows is False

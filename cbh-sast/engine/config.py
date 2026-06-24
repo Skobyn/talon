@@ -37,6 +37,9 @@ class Config:
     max_hunts: int = 20
     parallel: int = 3
     model: str = "claude-sonnet-4-6"
+    max_flows: int = 20
+    flow_depth: int = 3
+    enable_flows: bool = True
 
 
 # ---------------------------------------------------------------------------
@@ -170,4 +173,7 @@ def load_config(repo_root: str, *, is_pr: bool, env: dict) -> Config:
         max_hunts=int(file_data.get("max_hunts", 20)),
         parallel=int(file_data.get("parallel", 3)),
         model=str(file_data.get("model", "claude-sonnet-4-6")),
+        max_flows=int(file_data.get("max_flows", 20)),
+        flow_depth=int(file_data.get("flow_depth", 3)),
+        enable_flows=bool(file_data.get("enable_flows", True)),
     )
