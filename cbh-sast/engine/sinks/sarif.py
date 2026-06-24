@@ -43,6 +43,32 @@ SEVERITY_LEVEL: dict[str, str] = {
 _SARIF_SCHEMA_URL = "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json"
 
 
+def _code_flows(flow: dict[str, Any]) -> list[dict[str, Any]]:
+    """Build a SARIF codeFlows array from a finding's flow field."""
+    source = flow.get("source", {})
+    sink = flow.get("sink", {})
+
+    def _line_for(path: str) -> int:
+        if path == source.get("file"):
+            return int(source.get("line") or 1)
+        if path == sink.get("file"):
+            return int(sink.get("line") or 1)
+        return 1
+
+    locations = [
+        {
+            "location": {
+                "physicalLocation": {
+                    "artifactLocation": {"uri": path, "uriBaseId": "%SRCROOT%"},
+                    "region": {"startLine": _line_for(path)},
+                }
+            }
+        }
+        for path in flow.get("candidate_files", [])
+    ]
+    return [{"threadFlows": [{"locations": locations}]}]
+
+
 def _esc(value: Any) -> str:
     """Escape a value for safe interpolation into a markdown table cell.
 
@@ -60,7 +86,7 @@ def _finding_to_result(finding: dict[str, Any]) -> dict[str, Any]:
     evidence = finding.get("evidence") or ""
     message_text = f"[{rule}] {evidence}" if evidence else f"[{rule}] {severity} finding"
 
-    return {
+    result = {
         "ruleId": finding.get("vuln_class") or rule,
         "level": level,
         "message": {"text": message_text},
@@ -81,6 +107,9 @@ def _finding_to_result(finding: dict[str, Any]) -> dict[str, Any]:
             "cbh-sast/v1": finding.get("fingerprint") or "",
         },
     }
+    if finding.get("flow"):
+        result["codeFlows"] = _code_flows(finding["flow"])
+    return result
 
 
 def _build_sarif(report: dict[str, Any]) -> dict[str, Any]:

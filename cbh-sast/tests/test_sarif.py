@@ -330,3 +330,34 @@ def test_write_sarif_report_md_escapes_pipe_in_cells():
         assert unescaped == 6, (
             f"Expected 6 unescaped pipes (5 columns) but found {unescaped} in: {row}"
         )
+
+
+def test_finding_to_result_emits_codeflows_for_flow():
+    """finding with a flow field should emit codeFlows."""
+    from engine.sinks.sarif import _finding_to_result
+
+    finding = {
+        "file": "db.py", "line": 9, "vuln_class": "sqli", "rule": "sqli/taint",
+        "severity": "high", "evidence": "taint -> execute", "fingerprint": "fp",
+        "flow": {
+            "source": {"file": "handler.py", "line": 2, "kind": "http-param"},
+            "sink": {"file": "db.py", "line": 9, "rule": "sqli/taint"},
+            "candidate_files": ["handler.py", "db.py"],
+            "path_len": 1,
+        },
+    }
+    result = _finding_to_result(finding)
+    flows = result["codeFlows"]
+    locs = flows[0]["threadFlows"][0]["locations"]
+    uris = [l["location"]["physicalLocation"]["artifactLocation"]["uri"] for l in locs]
+    assert uris == ["handler.py", "db.py"]
+    # the source endpoint keeps its real line number
+    assert locs[0]["location"]["physicalLocation"]["region"]["startLine"] == 2
+
+
+def test_finding_to_result_no_codeflows_without_flow():
+    """finding without a flow field should not have codeFlows."""
+    from engine.sinks.sarif import _finding_to_result
+
+    result = _finding_to_result({"file": "x.py", "line": 1, "vuln_class": "rce"})
+    assert "codeFlows" not in result
