@@ -46,13 +46,17 @@ class State:
             return
         self._seen = set(data.get("fingerprints", []))
 
+    def _fp(self, finding: dict) -> str:
+        """Prefer a precomputed 'fingerprint' (flow findings); else compute it."""
+        return finding.get("fingerprint") or fingerprint(finding)
+
     def is_new(self, finding: dict) -> bool:
         """Return True iff this finding's fingerprint is not yet known."""
-        return fingerprint(finding) not in self._seen
+        return self._fp(finding) not in self._seen
 
     def add(self, finding: dict) -> None:
         """Record a finding's fingerprint as known."""
-        self._seen.add(fingerprint(finding))
+        self._seen.add(self._fp(finding))
 
     def save(self) -> None:
         """Persist known fingerprints to the baseline file.
