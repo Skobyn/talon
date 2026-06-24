@@ -28,3 +28,19 @@ def fingerprint(finding: dict) -> str:
     normalized = _normalize_snippet(finding.get("snippet", ""))
     raw = f"{finding.get('file', '')}|{finding.get('vuln_class', '')}|{finding.get('rule', '')}|{normalized}"
     return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def flow_fingerprint(flow: dict, rule: str) -> str:
+    """Return a stable sha256 hex digest identifying a taint FLOW.
+
+    Keyed on sink.file, vuln_class, rule, source.file and source.kind.
+    Line numbers, candidate_files, and snippets are intentionally excluded so
+    path/line drift across commits does not create duplicate findings.
+    """
+    src = flow.get("source", {})
+    sink = flow.get("sink", {})
+    raw = (
+        f"{sink.get('file', '')}|{flow.get('vuln_class', '')}|{rule}|"
+        f"{src.get('file', '')}|{src.get('kind', '')}"
+    )
+    return hashlib.sha256(raw.encode()).hexdigest()
