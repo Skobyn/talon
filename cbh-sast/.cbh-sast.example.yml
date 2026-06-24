@@ -93,6 +93,14 @@ max_hunts: 20
 parallel: 3
 
 # ---------------------------------------------------------------------------
+# Taint-flow analysis (multi-file source -> sink). Defaults shown.
+# ---------------------------------------------------------------------------
+
+enable_flows: true   # set false to restore single-file-only scanning
+max_flows: 20        # cap on candidate flows hunted per run
+flow_depth: 3        # max reference-graph hops between source and sink
+
+# ---------------------------------------------------------------------------
 # Model
 # ---------------------------------------------------------------------------
 
