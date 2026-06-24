@@ -418,9 +418,12 @@ class Engine:
             except OSError as e:
                 self._log(f"flow: could not read {p}: {e}")
                 files[p] = ""
-        graph = build_reference_graph(files)
-
-        flows = pair_sources_sinks(sources, sink_units, graph, self.cfg.flow_depth)
+        try:
+            graph = build_reference_graph(files)
+            flows = pair_sources_sinks(sources, sink_units, graph, self.cfg.flow_depth)
+        except Exception as e:
+            self._log(f"flow: reference-graph build failed ({e}); falling back to same-file pairing")
+            flows = pair_sources_sinks(sources, sink_units, {}, 0)
         paired = {(f["sink"]["file"], f["sink"]["line"]) for f in flows}
         legacy = [u for u in sink_units if (u["file"], u["line"]) not in paired]
         return flows, legacy
