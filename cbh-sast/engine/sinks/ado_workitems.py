@@ -113,6 +113,19 @@ def _create_bug(finding: dict[str, Any], *, org_url: str, project: str,
         f"<b>Evidence:</b> {evidence}<br>"
         f"<b>Snippet:</b><pre>{snippet}</pre>"
     )
+
+    flow = finding.get("flow")
+    if flow:
+        chain = " &rarr; ".join(flow.get("candidate_files", []))
+        src = flow.get("source", {})
+        sink = flow.get("sink", {})
+        repro += (
+            f"<b>Taint flow:</b> {src.get('kind', '')} "
+            f"{src.get('file', '')}:{src.get('line', '')} &rarr; ... &rarr; "
+            f"{sink.get('file', '')}:{sink.get('line', '')}<br>"
+            f"<b>Path:</b> {chain}<br>"
+        )
+
     tags = f"cbh-sast; {fingerprint}"
 
     patch_body = [

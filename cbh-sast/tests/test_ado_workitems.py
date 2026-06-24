@@ -433,3 +433,42 @@ class TestWiqlQuery:
         wiql_call = http.calls[0]
         assert PROJECT in wiql_call["url"]
         assert "api-version=7.1" in wiql_call["url"]
+
+
+# Import the module under test for flow chain test
+from engine.sinks.ado_workitems import _create_bug  # noqa: E402, F401
+
+
+class _Resp:
+    ok = True
+    def json(self):
+        return {"id": 5}
+
+
+class _Http:
+    def __init__(self):
+        self.bodies = []
+    def post(self, url, headers=None, json=None):
+        self.bodies.append(json)
+        return _Resp()
+
+
+class TestFlowChain:
+    """Flow chain rendering in work item repro steps."""
+
+    def test_workitem_repro_includes_flow_chain(self):
+        finding = {
+            "file": "db.py", "line": 9, "vuln_class": "sqli", "rule": "sqli/taint",
+            "snippet": "execute(q)", "evidence": "e", "fingerprint": "fp",
+            "flow": {
+                "source": {"file": "handler.py", "line": 2, "kind": "http-param"},
+                "sink": {"file": "db.py", "line": 9},
+                "candidate_files": ["handler.py", "db.py"],
+                "path_len": 1,
+            },
+        }
+        http = _Http()
+        wid = _create_bug(finding, org_url="o", project="p", token="t", http=http)
+        assert wid == 5
+        repro = next(b for b in http.bodies[-1] if b["path"].endswith("ReproSteps"))["value"]
+        assert "handler.py:2" in repro

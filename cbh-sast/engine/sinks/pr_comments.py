@@ -76,6 +76,18 @@ def _build_thread_body(finding: dict[str, Any]) -> dict[str, Any]:
         f"```\n{snippet}\n```"
     )
 
+    flow = finding.get("flow")
+    if flow:
+        chain = " → ".join(flow.get("candidate_files", []))
+        src = flow.get("source", {})
+        sink = flow.get("sink", {})
+        content += (
+            f"\n\n**Taint flow:** `{src.get('kind', '')}` "
+            f"{src.get('file', '')}:{src.get('line', '')} → … → "
+            f"{sink.get('file', '')}:{sink.get('line', '')}  \n"
+            f"path: {chain}"
+        )
+
     # filePath must start with /
     file_path = file_ if file_.startswith("/") else f"/{file_}"
 

@@ -378,3 +378,29 @@ class TestResilience:
             http=http,
         )
         assert len(http.calls) == 2
+
+
+# Import the module under test for flow chain test
+from engine.sinks.pr_comments import _build_thread_body  # noqa: E402, F401
+
+
+class TestFlowChain:
+    """Flow chain rendering in PR comments."""
+
+    def test_pr_thread_includes_flow_chain(self):
+        finding = {
+            "file": "db.py", "line": 9, "vuln_class": "sqli", "rule": "sqli/taint",
+            "severity": "high", "evidence": "e", "snippet": "execute(q)", "fingerprint": "fp",
+            "flow": {
+                "source": {"file": "handler.py", "line": 2, "kind": "http-param"},
+                "sink": {"file": "db.py", "line": 9},
+                "candidate_files": ["handler.py", "db.py"],
+                "path_len": 1,
+            },
+        }
+        body = _build_thread_body(finding)
+        content = body["comments"][0]["content"]
+        assert "Taint flow" in content
+        assert "handler.py:2" in content
+        # still anchored to the sink line
+        assert body["threadContext"]["rightFileStart"]["line"] == 9
