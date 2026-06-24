@@ -1,0 +1,112 @@
+# .talon-sast.yml — talon-sast per-repo configuration example
+#
+# Copy this file to the root of the repository you want to scan and rename it
+# to .talon-sast.yml.  talon-sast reads this file from the repo root at runtime.
+#
+# All fields are optional.  Omitting a field uses the default shown here.
+#
+# Config schema matches engine/config.py :: Config dataclass.
+
+# ---------------------------------------------------------------------------
+# Path filtering
+# ---------------------------------------------------------------------------
+
+# paths_include: glob patterns for files to include in the scan.
+# Default: ["**"] — scan everything.
+# Use standard glob syntax relative to the repo root.
+paths_include:
+  - "**"
+  # Examples — uncomment to narrow the scan:
+  # - "src/**"
+  # - "app/**"
+  # - "lib/**"
+
+# paths_exclude: glob patterns for files to exclude from the scan.
+# Default: [] — no exclusions.
+# Common exclusions: test fixtures, generated code, vendored dependencies.
+paths_exclude:
+  - "tests/**"
+  - "node_modules/**"
+  - "vendor/**"
+  - ".venv/**"
+  - "venv/**"
+  - "dist/**"
+  - "build/**"
+  # - "migrations/**"  # uncomment to skip DB migration files
+
+# ---------------------------------------------------------------------------
+# Language filtering
+# ---------------------------------------------------------------------------
+
+# languages: restrict scanning to specific languages.
+# Default: [] — all languages detected by the surface enumerator.
+# Accepted values: python, javascript, typescript, java, csharp, go, ruby, php
+languages:
+  - python
+  - javascript
+  # - typescript
+  # - java
+  # - csharp
+
+# ---------------------------------------------------------------------------
+# Gate severity
+# ---------------------------------------------------------------------------
+
+# gate_severity: minimum finding severity that fails the CI gate (exit code 2).
+# Default: high
+# Accepted values: info | low | medium | high | critical
+#
+# "high" means HIGH and CRITICAL findings both fail the gate.
+# "critical" means only CRITICAL findings fail the gate.
+# "medium" is more aggressive — useful for security-sensitive repos.
+gate_severity: high
+
+# ---------------------------------------------------------------------------
+# Sinks — output destinations for findings
+# ---------------------------------------------------------------------------
+# sarif:       always written (cannot be disabled) — consumed by ADO Security tab
+# summary:     always written (cannot be disabled) — consumed by the build summary step
+# workitems:   optional — create ADO Bug work items for new findings
+# pr_comments: optional — post inline PR thread comments for new findings (PR runs only)
+#
+# Note: pr_comments requires SYSTEM_ACCESSTOKEN env var to be set in the pipeline
+# (see azure-pipelines.yml Step 3).  The ADO Build Service identity must have
+# "Contribute to pull requests" permission on the repository.
+sinks:
+  # set true once ADO work-item dispatch is wired (see pipeline TODO)
+  workitems: false
+  # set true once PR-comment dispatch is wired (see pipeline TODO)
+  pr_comments: false
+
+# ---------------------------------------------------------------------------
+# Performance tuning
+# ---------------------------------------------------------------------------
+
+# max_hunts: maximum number of work units (file × vulnerability-class pairs)
+# to send to hunt agents per run.  Higher values are more thorough but slower
+# and consume more API tokens.  Default: 20
+max_hunts: 20
+
+# parallel: maximum number of concurrent hunt/validate agent calls.
+# Increase for faster scans on large repos; reduce if you hit API rate limits.
+# Default: 3
+parallel: 3
+
+# ---------------------------------------------------------------------------
+# Taint-flow analysis (multi-file source -> sink). Defaults shown.
+# ---------------------------------------------------------------------------
+
+enable_flows: true   # set false to restore single-file-only scanning
+max_flows: 20        # cap on candidate flows hunted per run
+flow_depth: 3        # max reference-graph hops between source and sink
+
+# ---------------------------------------------------------------------------
+# Model
+# ---------------------------------------------------------------------------
+
+# model: Claude model identifier to use for hunt and validate agents.
+# Default: claude-sonnet-4-6
+# Use a faster/cheaper model for large repos where throughput matters more
+# than maximum precision.  Use a more capable model (e.g. claude-opus-4-5)
+# for security-critical codebases.
+model: claude-sonnet-4-6

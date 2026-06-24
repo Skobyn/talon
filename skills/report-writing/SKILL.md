@@ -492,7 +492,7 @@ Authorization: Bearer ACCOUNT_A_TOKEN
 
 ---
 
-## Operator Notes (Claude-BugHunter)
+## Operator Notes (Talon)
 
 > Engagement-derived additions to the vendored foundation. Wisdom from real
 > authorized engagements + Phase 2 verification across this repo's 31+

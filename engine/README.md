@@ -48,7 +48,7 @@ map:   redirect_to   https://t/wp-login.php?redirect_to=FUZZ   ssrf→hunt-ssrf 
 ```bash
 # DEFAULT — deterministic map only ($0, no agents). Stops for you with arsenal.md:
 python3 engine/engine.py --scope my-engagement.json
-#   scope file = {name, in_scope, out_of_scope, seeds}; output in ~/.bughunter-engagements/<name>/
+#   scope file = {name, in_scope, out_of_scope, seeds}; output in ~/.talon-engagements/<name>/
 
 # OPT-IN — auto-test the mapped surface with agents (read-only, curl-first, parallel):
 cp engine/burp-mcp.json.example engine/burp-mcp.json   # only if you want Burp for OOB/blind

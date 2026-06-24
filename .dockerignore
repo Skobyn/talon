@@ -1,5 +1,5 @@
 # .dockerignore — keeps the Docker build context lean.
-# Build command: docker build -t cbh-sast:dev -f cbh-sast/Dockerfile .
+# Build command: docker build -t talon-sast:dev -f talon-sast/Dockerfile .
 
 # Version control
 .git
@@ -9,8 +9,8 @@
 **/__pycache__
 **/*.pyc
 **/*.pyo
-cbh-sast/venv/
-cbh-sast/.venv/
+talon-sast/venv/
+talon-sast/.venv/
 
 # Superpowers / internal tooling (large, not needed in image)
 .superpowers/

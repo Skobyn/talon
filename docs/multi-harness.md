@@ -1,7 +1,7 @@
 ---
 title: Multi-harness install
 nav_order: 3
-description: Run the Claude-BugHunter skills on OpenCode, Codex, and Hermes Agent — not just Claude Code.
+description: Run the Talon skills on OpenCode, Codex, and Hermes Agent — not just Claude Code.
 ---
 
 # Multi-harness install
@@ -26,8 +26,8 @@ The 71 skills are plain **Agent Skills** (`SKILL.md` = `name` + `description` fr
 One command installs the skills to every harness's path (copy install; existing skills are backed up outside the loading path):
 
 ```bash
-git clone https://github.com/elementalsouls/Claude-BugHunter.git
-cd Claude-BugHunter
+git clone https://github.com/skobyn/Talon.git
+cd Talon
 bash scripts/install.sh --all          # Claude + ~/.agents/skills (Codex/OpenCode) + ~/.hermes/skills
 ```
 

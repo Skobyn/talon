@@ -1,6 +1,7 @@
 MIT License
 
-Copyright (c) 2026 Sachin Sharma
+Copyright (c) 2026 Scott Benson
+Copyright (c) 2026 Sachin Sharma (original work, as claude-bughunter)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -24,8 +25,12 @@ SOFTWARE.
 
 ADDITIONAL NOTES
 
+Talon is derived from claude-bughunter (https://github.com/elementalsouls/Claude-BugHunter)
+by Sachin Sharma, used under the MIT License. The original copyright notice is
+retained above as required.
+
 This repository contains:
-1. Original work by the copyright holder, licensed under MIT (above).
+1. Original work by the copyright holders, licensed under MIT (above).
 2. References and recipes for installing upstream community skills, which
    retain their original licenses (typically MIT). See docs/credits.md for
    attribution.

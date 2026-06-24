@@ -8,9 +8,9 @@ versioning is loosely [SemVer](https://semver.org/) at the bundle level.
 
 ### Added
 - **Claude Code plugin marketplace** — `.claude-plugin/marketplace.json` + `.claude-plugin/plugin.json`
-  make the bundle installable natively: `/plugin marketplace add elementalsouls/Claude-BugHunter`
-  then `/plugin install claude-bughunter@elementalsouls`. Skills load namespaced under
-  `claude-bughunter:` and update on version bump. The `scripts/install.sh` copy method stays as a
+  make the bundle installable natively: `/plugin marketplace add skobyn/Talon`
+  then `/plugin install talon@skobyn`. Skills load namespaced under
+  `talon:` and update on version bump. The `scripts/install.sh` copy method stays as a
   fallback. This is the convention used by Anthropic's own marketplaces and Trail of Bits.
 - **Multi-harness install** — the 71 Agent Skills now run on **OpenCode, OpenAI Codex CLI, and
   Hermes Agent**, not just Claude Code. `scripts/install.sh` gains `--agents` (→ `~/.agents/skills/`,
@@ -50,12 +50,11 @@ versioning is loosely [SemVer](https://semver.org/) at the bundle level.
 - **Docs site** — GitHub Pages site under `docs/` (just-the-docs + search), an
   auto-generated searchable [skill catalog](docs/skills.md) (`scripts/gen_skill_catalog.py`),
   and a README Quickstart.
-- **Sponsor** — Atlas Cloud (theme-adaptive logo in README + `FUNDING.yml`).
 - `hunt-auth-bypass`: new **Function-Level Access Control (Broken Authorization)** section.
   `hunt-subdomain`: Azure App Service takeover fingerprint.
 
 ### Fixed (security — closes #13)
-- **Path traversal** in `cbh recon` and **arbitrary file write** via `cbh report --out` —
+- **Path traversal** in `talon recon` and **arbitrary file write** via `talon report --out` —
   both now enforce real path containment (ancestry check, not a bypassable prefix match).
 - **Shell injection** in the `hunt.sh` engagement scaffold (an unquoted heredoc expanded
   `$target`) — neutralized via quoted heredocs + `printf`.
@@ -87,6 +86,6 @@ versioning is loosely [SemVer](https://semver.org/) at the bundle level.
 - Initial public release: 51 skills + 15 slash commands, vendored foundation from
   `shuvonsec/claude-bug-bounty`, Burp MCP integration, recon pipeline.
 
-[Unreleased]: https://github.com/elementalsouls/Claude-BugHunter/compare/v2.1...HEAD
-[2.1]: https://github.com/elementalsouls/Claude-BugHunter/compare/v2.0...v2.1
-[2.0]: https://github.com/elementalsouls/Claude-BugHunter/releases/tag/v2.0
+[Unreleased]: https://github.com/skobyn/Talon/compare/v2.1...HEAD
+[2.1]: https://github.com/skobyn/Talon/compare/v2.0...v2.1
+[2.0]: https://github.com/skobyn/Talon/releases/tag/v2.0

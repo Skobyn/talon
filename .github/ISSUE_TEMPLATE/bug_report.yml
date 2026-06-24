@@ -11,7 +11,7 @@ body:
     id: skill
     attributes:
       label: Which skill / command?
-      placeholder: "e.g. hunt-ssrf, /hunt, scripts/cbh.py"
+      placeholder: "e.g. hunt-ssrf, /hunt, scripts/talon.py"
     validations:
       required: true
   - type: textarea

@@ -2,7 +2,7 @@
 
 ## Scope and authorized-use posture
 
-`claude-bughunter` is a knowledge bundle. It contains methodology, payloads, bypass tables, detection patterns, and reporting templates derived from publicly disclosed bug-bounty reports and authorized engagements.
+`talon` is a knowledge bundle. It contains methodology, payloads, bypass tables, detection patterns, and reporting templates derived from publicly disclosed bug-bounty reports and authorized engagements.
 
 The skills are intended for use against assets you **own** or have **written authorization to assess**:
 
@@ -52,7 +52,7 @@ If you reach domain-admin-class objectives during an engagement, the bundle's ex
 
 If you discover a security issue in **this repository itself** (not in a target you're hunting):
 
-- **Skill content** that you believe could enable abuse against unauthorized targets without commensurate defensive value: open a GitHub issue with the `security` label, or contact the author at the address listed on the [GitHub profile](https://github.com/elementalsouls).
+- **Skill content** that you believe could enable abuse against unauthorized targets without commensurate defensive value: open a GitHub issue with the `security` label, or contact the author at the address listed on the [GitHub profile](https://github.com/skobyn).
 - **Vulnerabilities in installer scripts** (`scripts/install.sh`, `scripts/install-community-skills.sh`, `scripts/hunt.sh`): same channels.
 - **Sensitive content accidentally shipped** (engagement-specific data, real account UIDs, real bounty amounts): flag immediately — these will be sanitized in a follow-up commit.
 
@@ -72,7 +72,7 @@ The bundle's `report-writing` and `bugcrowd-reporting` skills produce platform-r
 
 ## Responsible-use commitments by users of this bundle
 
-By using `claude-bughunter`, you acknowledge:
+By using `talon`, you acknowledge:
 
 - You are responsible for ensuring you have authorization to test any target you point Claude at
 - You will respect program scope, RoE, and the spirit (not just the letter) of bug-bounty rules

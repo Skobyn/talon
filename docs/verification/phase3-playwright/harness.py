@@ -61,7 +61,7 @@ def test_dom_xss_window_var():
     primitive sets a window variable then queries it from the harness.
     """
     section("TEST 28b — DOM XSS execution via window variable")
-    payload = '<img src=x onerror="window.bughunter_xss_executed=true">'
+    payload = '<img src=x onerror="window.talon_xss_executed=true">'
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -72,9 +72,9 @@ def test_dom_xss_window_var():
         page.goto(url, wait_until="networkidle")
         time.sleep(0.5)
 
-        executed = page.evaluate("window.bughunter_xss_executed === true")
+        executed = page.evaluate("window.talon_xss_executed === true")
         if executed:
-            print("  ✓ window.bughunter_xss_executed === true — JS executed in DOM")
+            print("  ✓ window.talon_xss_executed === true — JS executed in DOM")
             result = "PASS"
         else:
             html = page.evaluate("document.getElementById('result').outerHTML")

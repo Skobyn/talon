@@ -1,6 +1,6 @@
-# Claude-BugHunter — Usage Guide
+# Talon — Usage Guide
 
-A practical guide to using the 51-skill Claude-BugHunter bundle for bug hunting (bounty programs, authorized pentesting, CTFs, vuln research) **and external red-team engagements** against enterprise targets. This document covers what's in the bundle, how it composes, and how to use it on a real engagement from intake through paid bounty (or final client deliverable).
+A practical guide to using the 51-skill Talon bundle for bug hunting (bounty programs, authorized pentesting, CTFs, vuln research) **and external red-team engagements** against enterprise targets. This document covers what's in the bundle, how it composes, and how to use it on a real engagement from intake through paid bounty (or final client deliverable).
 
 > Built and validated through authorized red-team and bug-bounty engagements — exposed four bug-bounty capability gaps and five additional gaps around platform attack chains, mid-engagement IR detection, and client-facing reporting. The final stack documented here addresses both modes.
 
@@ -41,8 +41,8 @@ Open your terminal. Copy-paste this entire block:
 ```bash
 # 1. Get the bundle
 mkdir -p ~/security-research && cd ~/security-research
-git clone https://github.com/elementalsouls/Claude-BugHunter.git
-cd Claude-BugHunter
+git clone https://github.com/skobyn/Talon.git
+cd Talon
 
 # 2. Install (copies 51 skills + 15 commands into Claude Code)
 ./scripts/install.sh
@@ -110,7 +110,7 @@ For example, when you find Juice Shop's `/api/users` endpoint with an `id` param
 
 ### Where to ask for help
 
-- The bundle author: [GitHub Issues](https://github.com/elementalsouls/Claude-BugHunter/issues)
+- The bundle author: [GitHub Issues](https://github.com/skobyn/Talon/issues)
 - HackerOne's bug-bounty Hacker Slack
 - Bugcrowd's Discord
 - Reddit r/bugbounty (read first, search second, ask last)

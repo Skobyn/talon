@@ -5,7 +5,7 @@ description: A Claude skill bundle for bug hunting and external red-team work.
 permalink: /
 ---
 
-# claude-bughunter
+# Talon
 {: .fs-9 }
 
 A drop-in [Claude Code skill](https://docs.claude.com/en/docs/claude-code/skills)
@@ -16,7 +16,7 @@ platform CVE chains, and the hygiene, and it stays in scope.
 
 [Get started](#quickstart){: .btn .btn-primary .mr-2 }
 [Browse the skill catalog](./skills.html){: .btn }
-[View on GitHub](https://github.com/elementalsouls/Claude-BugHunter){: .btn }
+[View on GitHub](https://github.com/skobyn/Talon){: .btn }
 
 ---
 
@@ -36,8 +36,8 @@ platform CVE chains, and the hygiene, and it stays in scope.
 
 ```bash
 # Clone and install into ~/.claude/
-git clone https://github.com/elementalsouls/Claude-BugHunter.git
-cd Claude-BugHunter
+git clone https://github.com/skobyn/Talon.git
+cd Talon
 bash scripts/install.sh
 ```
 
@@ -49,21 +49,19 @@ the relevant skill loads automatically:
   rank the attack surface.
 ```
 
-See the full [Installation guide](https://github.com/elementalsouls/Claude-BugHunter/blob/main/INSTALL.md)
-and [Usage guide](https://github.com/elementalsouls/Claude-BugHunter/blob/main/USAGE.md).
+See the full [Installation guide](https://github.com/skobyn/Talon/blob/main/INSTALL.md)
+and [Usage guide](https://github.com/skobyn/Talon/blob/main/USAGE.md).
 
 ## Stay in scope
 
 This bundle is for assets you **own** or are **authorized to assess** (in-scope
 bug-bounty programs, signed-RoE pentests, CTFs, your own lab). It ships
 validation gates that auto-trigger on ambiguity. See the
-[Security policy](https://github.com/elementalsouls/Claude-BugHunter/blob/main/SECURITY.md).
+[Security policy](https://github.com/skobyn/Talon/blob/main/SECURITY.md).
 
 ---
 
-## Sponsored by
+## Credits
 
-[Atlas Cloud](https://www.atlascloud.ai/console/coding-plan) — a full-modal AI
-inference platform: one API for video, image, and LLM models (300+ curated).
-Check out their [coding-plan promotion](https://www.atlascloud.ai/console/coding-plan)
-for budget-friendly API access.
+Talon began as a fork of [claude-bughunter](https://github.com/elementalsouls/Claude-BugHunter)
+by Sachin Sharma, used under the MIT License, and is now developed independently.

@@ -56,7 +56,7 @@ node_modules/
 .pytest_cache/
 *.log
 
-# Local cbh recon outputs (when run from repo root)
+# Local talon recon outputs (when run from repo root)
 recon/
 
 # Maintainer-only plaintext client-identifier denylist (never commit names)

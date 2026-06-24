@@ -1,18 +1,18 @@
 # Installation Guide
 
-Step-by-step setup for the Claude-BugHunter skill bundle.
+Step-by-step setup for the Talon skill bundle.
 
 ## Prerequisites
 
 - **Claude Code** — install from https://claude.ai/download
 - **macOS or Linux** — most steps are macOS-flavored; Linux users adjust paths
-- **Python 3.9+** — for the `cbh` CLI runner
+- **Python 3.9+** — for the `talon` CLI runner
 
 ### Optional (recommended but not required)
 
-- **Burp Suite** Professional or Community — https://portswigger.net/burp. `cbh --burp` routes traffic through Burp's proxy. Without Burp, the CLI runs in curl-only mode and everything still works.
+- **Burp Suite** Professional or Community — https://portswigger.net/burp. `talon --burp` routes traffic through Burp's proxy. Without Burp, the CLI runs in curl-only mode and everything still works.
 - **Burp MCP Server** (BApp Store extension) — adds conversational hunting via Claude Code. Optional layer on top of Burp Pro. Skip if you don't have Burp.
-- **`subfinder`** (ProjectDiscovery) — improves passive subdomain enum. Without it, `cbh recon` falls back to crt.sh alone.
+- **`subfinder`** (ProjectDiscovery) — improves passive subdomain enum. Without it, `talon recon` falls back to crt.sh alone.
 - **Java** — required for Burp MCP if you install it.
 
 ### Choose your operating mode
@@ -20,7 +20,7 @@ Step-by-step setup for the Claude-BugHunter skill bundle.
 | Mode | What you need | Best for |
 |---|---|---|
 | **Curl-only** | Just Python 3.9+ | Quick hunts, scripted automation, no GUI |
-| **Burp proxy** (`cbh --burp`) | Add Burp Suite Pro/Community | All `cbh` traffic logged in Burp; one click to Repeater |
+| **Burp proxy** (`talon --burp`) | Add Burp Suite Pro/Community | All `talon` traffic logged in Burp; one click to Repeater |
 | **Burp MCP** (conversational) | Burp Pro + MCP extension + Claude Code MCP setup | Maximum LLM-driven workflow inside Claude Code |
 
 All three modes are first-class supported. The skills + CLI work identically across them — you pick based on what you have installed and how you like to work.
@@ -30,8 +30,8 @@ All three modes are first-class supported. The skills + CLI work identically acr
 ```bash
 mkdir -p ~/security-research
 cd ~/security-research
-git clone https://github.com/elementalsouls/Claude-BugHunter.git
-cd Claude-BugHunter
+git clone https://github.com/skobyn/Talon.git
+cd Talon
 ```
 
 ## Step 2 — Run the installer
@@ -63,7 +63,7 @@ Slash commands, the plugin marketplace, and the `/hunt` engine are Claude-Code-o
 
 ## Step 3 — (Optional) Set up Burp MCP
 
-**Skip this step if you don't have Burp Suite Pro.** The bundle works fine in curl-only mode (`cbh recon target.com` etc.). Set this up later when/if you adopt Burp.
+**Skip this step if you don't have Burp Suite Pro.** The bundle works fine in curl-only mode (`talon recon target.com` etc.). Set this up later when/if you adopt Burp.
 
 In Burp Suite:
 1. Go to **Extensions** → **BApp Store** → search for "MCP Server" → Install

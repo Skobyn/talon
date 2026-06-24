@@ -1,27 +1,16 @@
-![claude-bughunter banner](assets/banner-v2.svg)
+![Talon banner](assets/banner-v2.svg)
 
-# claude-bughunter
+# Talon
 
 > A self-contained Claude skill bundle for bug hunting and external red-team work · **71 skills** · 15 slash commands · **681 disclosed-report patterns** across 24 core vulnerability classes · enterprise identity + infrastructure attack matrices · engagement-folder scaffolding · Burp MCP integration · battle-tested across authorized red-team and bug-hunting engagements, plus public training platforms (DVWA, OWASP Juice Shop, Hacker101, testphp.vulnweb.com).
 
-Built by **[Sachin Sharma](https://www.linkedin.com/in/sachinsharma8080/)** — Bug Hunting & GenAI Security Research.
-
-<p align="center">
-  <sub>SPONSORED BY</sub>
-  <br/>
-  <a href="https://www.atlascloud.ai/console/coding-plan">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="assets/sponsors/atlas-cloud-dark.svg">
-      <img alt="Atlas Cloud" src="assets/sponsors/atlas-cloud-light.svg" height="36">
-    </picture>
-  </a>
-</p>
+Built by **Scott Benson** ([skobyn](https://github.com/skobyn)).
 
 ---
 
 ## What is this?
 
-`claude-bughunter` is a drop-in skill bundle for the [Claude Code skills system](https://docs.claude.com/en/docs/claude-code/skills). Install once and Claude Code stops being a chatbot and starts behaving like a senior bug-hunting researcher or red-team operator: it knows the techniques, the chain templates, the VRT mappings, the platform CVE chains, and the hygiene — and it stays in scope.
+`talon` is a drop-in skill bundle for the [Claude Code skills system](https://docs.claude.com/en/docs/claude-code/skills). Install once and Claude Code stops being a chatbot and starts behaving like a senior bug-hunting researcher or red-team operator: it knows the techniques, the chain templates, the VRT mappings, the platform CVE chains, and the hygiene — and it stays in scope.
 
 Four layers stack:
 
@@ -39,17 +28,17 @@ All triggered automatically by topic — describe what you're testing in plain E
 **Option A — install as a Claude Code plugin (recommended).** From inside Claude Code:
 
 ```text
-/plugin marketplace add elementalsouls/Claude-BugHunter
-/plugin install claude-bughunter@elementalsouls
+/plugin marketplace add skobyn/Talon
+/plugin install talon@skobyn
 ```
 
-All 71 skills + 15 commands load namespaced under `claude-bughunter:` and update when you bump the plugin version — no files copied into `~/.claude/`.
+All 71 skills + 15 commands load namespaced under `talon:` and update when you bump the plugin version — no files copied into `~/.claude/`.
 
 **Option B — copy install (no plugin system / pin to a clone):**
 
 ```bash
-git clone https://github.com/elementalsouls/Claude-BugHunter.git
-cd Claude-BugHunter
+git clone https://github.com/skobyn/Talon.git
+cd Talon
 bash scripts/install.sh        # copies skills + commands into ~/.claude/
 ```
 
@@ -91,11 +80,11 @@ bash scripts/install.sh --all --burp-mcp
 
 ## Star History
 
-<a href="https://www.star-history.com/?repos=elementalsouls%2FClaude-BugHunter&type=date&legend=top-left">
+<a href="https://www.star-history.com/?repos=skobyn%2FTalon&type=date&legend=top-left">
  <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=elementalsouls/Claude-BugHunter&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=elementalsouls/Claude-BugHunter&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=elementalsouls/Claude-BugHunter&type=date&legend=top-left" />
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=skobyn/Talon&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=skobyn/Talon&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=skobyn/Talon&type=date&legend=top-left" />
  </picture>
 </a>
 
@@ -154,9 +143,9 @@ Full searchable catalog → **[docs/skills.md](docs/skills.md)**. Also ships **1
 A 6-phase, non-linear workflow — **recon → map & rank → hunt → validate → report** — with scope enforced in code and a **7-Question Gate** before anything is submitted. Two ways to drive it:
 
 - **Plain English** — describe what you're testing and the relevant skill loads automatically.
-- **`/hunt` scaffold + `cbh` CLI** — engagement-folder structure, state, and orchestration.
+- **`/hunt` scaffold + `talon` CLI** — engagement-folder structure, state, and orchestration.
 
-→ [Usage guide & worked example](USAGE.md) · [6-phase architecture & skill-to-phase map](docs/architecture.md) · [`cbh` CLI](docs/cbh-cli.md)
+→ [Usage guide & worked example](USAGE.md) · [6-phase architecture & skill-to-phase map](docs/architecture.md) · [`talon` CLI](docs/talon-cli.md)
 
 ---
 ## Authorization
@@ -179,7 +168,7 @@ The bundle explicitly **excludes**: weaponizing 0-days against unauthorized targ
 | [`INSTALL.md`](INSTALL.md) | Full setup with Burp MCP integration and optional skill regenerator |
 | [`USAGE.md`](USAGE.md) | Workflow walkthrough · decision tree · worked engagement example |
 | [`docs/architecture.md`](docs/architecture.md) | 6-phase architecture · skill-to-phase mapping · engagement composition |
-| [`docs/cbh-cli.md`](docs/cbh-cli.md) | `cbh` CLI — native runner orchestrating recon + classify + triage + report |
+| [`docs/talon-cli.md`](docs/talon-cli.md) | `talon` CLI — native runner orchestrating recon + classify + triage + report |
 | [`docs/cve-coverage.md`](docs/cve-coverage.md) | CISA KEV coverage snapshot — refreshed weekly via the workflow template at `docs/automation/cve-refresh.yml.template` |
 | [`docs/credits.md`](docs/credits.md) | Full attribution: 43 original skills + 8 vendored from upstream |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | PR guidelines · skill quality standards · scope |
@@ -226,20 +215,9 @@ The per-class `hunt-*` skills address gap-zero (*"what should I look for in weba
 
 ---
 
-## Sponsors
+## Credits
 
-<p align="center">
-  <a href="https://www.atlascloud.ai/console/coding-plan">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="assets/sponsors/atlas-cloud-dark.svg">
-      <img alt="Atlas Cloud" src="assets/sponsors/atlas-cloud-light.svg" height="48">
-    </picture>
-  </a>
-</p>
-
-**[Atlas Cloud](https://www.atlascloud.ai/console/coding-plan)** is a full-modal AI inference platform that gives developers a single AI API to access video generation, image generation, and LLM APIs. Instead of managing multiple vendor integrations, you connect once and get unified access to 300+ curated models across all modalities.
-
-Check out Atlas Cloud's new coding plan promotion for more budget-friendly API access: **<https://www.atlascloud.ai/console/coding-plan>**
+Talon began as a fork of **[claude-bughunter](https://github.com/elementalsouls/Claude-BugHunter)** by Sachin Sharma, used under the MIT License. It has since been rebranded and is developed independently.
 
 ---
 
@@ -247,9 +225,9 @@ Check out Atlas Cloud's new coding plan promotion for more budget-friendly API a
 
 Operational tradecraft accumulated across bug-bounty engagements and authorized pentests, codified into Claude skills. Platform-agnostic — slot into any engagement workflow you already use, or none.
 
-**Author:** [ElementalSoul](https://github.com/elementalsouls) · GenAI Security Research
+**Author:** [Scott Benson](https://github.com/skobyn) · GenAI Security Research
 
-**Sister project:** [Claude-OSINT](https://github.com/elementalsouls/Claude-OSINT) — paired skills for the recon phase that this bundle picks up after.
+**Sister project:** [Claude-OSINT](https://github.com/skobyn/Claude-OSINT) — paired skills for the recon phase that this bundle picks up after.
 
 **Vendored foundation:** [shuvonsec/claude-bug-bounty](https://github.com/shuvonsec/claude-bug-bounty) — methodology, validation, reporting, payload library (8 of 71 skills + 15 slash commands)
 
