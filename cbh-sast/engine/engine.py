@@ -398,6 +398,79 @@ class Engine:
 
         return confirmed, new
 
+    def _enumerate_flows(self, sink_units: list[dict]) -> tuple[list[dict], list[dict]]:
+        """Return (flows, legacy_sinks). Sinks in >=1 flow leave the legacy list."""
+        if not self.cfg.enable_flows:
+            return [], sink_units
+
+        scope = PathScope(self.cfg.paths_include, self.cfg.paths_exclude)
+        sources = enumerate_sources(self.repo_root, scope, log=self._log)
+        if not sources:
+            return [], sink_units
+
+        # Build the reference graph over the union of source + sink files.
+        wanted = {u["file"] for u in sink_units} | {s["file"] for s in sources}
+        files: dict[str, str] = {}
+        for p in wanted:
+            try:
+                with open(p, "r", encoding="utf-8", errors="replace") as fh:
+                    files[p] = fh.read()
+            except OSError as e:
+                self._log(f"flow: could not read {p}: {e}")
+                files[p] = ""
+        graph = build_reference_graph(files)
+
+        flows = pair_sources_sinks(sources, sink_units, graph, self.cfg.flow_depth)
+        paired = {(f["sink"]["file"], f["sink"]["line"]) for f in flows}
+        legacy = [u for u in sink_units if (u["file"], u["line"]) not in paired]
+        return flows, legacy
+
+    def _rank_flows(self, flows: list[dict]) -> list[dict]:
+        """Rank flows by CLASS_WEIGHT[sink class] x 1/(path_len+1) descending."""
+        return sorted(
+            flows,
+            key=lambda f: CLASS_WEIGHT.get(f.get("vuln_class", ""), 20) / (f.get("path_len", 0) + 1),
+            reverse=True,
+        )
+
+    def _assemble_flows(self, flows, hunt_pairs, validate_map) -> tuple[list[dict], list[dict]]:
+        """Build confirmed + new flow findings (with flow_fingerprint + flow field)."""
+        confirmed: list[dict] = []
+        new: list[dict] = []
+        for flow, hunt_verdict in hunt_pairs:
+            if not hunt_verdict.get("vulnerable"):
+                continue
+            val = validate_map.get(id(flow), {"real": False})
+            if not val.get("real"):
+                continue
+
+            rule = hunt_verdict.get("rule", "")
+            severity = val.get("severity") or hunt_verdict.get("severity") or "medium"
+            ev = hunt_verdict.get("evidence")
+            evidence = " → ".join(str(h) for h in ev) if isinstance(ev, list) else str(ev or "")
+            sink = flow["sink"]
+            finding = {
+                "file": sink["file"],
+                "line": sink["line"],
+                "vuln_class": flow["vuln_class"],
+                "rule": rule,
+                "snippet": sink.get("snippet", ""),
+                "severity": severity,
+                "evidence": evidence,
+                "flow": {
+                    "source": flow["source"],
+                    "sink": {**sink, "rule": rule},
+                    "candidate_files": flow["candidate_files"],
+                    "path_len": flow["path_len"],
+                },
+                "fingerprint": flow_fingerprint(flow, rule),
+            }
+            confirmed.append(finding)
+            if self._state.is_new(finding):
+                new.append(finding)
+                self._state.add(finding)
+        return confirmed, new
+
     # ------------------------------------------------------------------
     # Phase 6: gate
     # ------------------------------------------------------------------
@@ -434,39 +507,46 @@ class Engine:
                 "gate_failed": bool,         # True when a new high/critical finding exists
             }
         """
-        # --- Phase 1: enumerate ---
-        units = self._enumerate()
-        surface_count = len(units)
-        self._log(f"surface: {surface_count} work unit(s)")
+        # --- Phase 1: enumerate sinks, then split into flow vs legacy tracks ---
+        sink_units = self._enumerate()
+        surface_count = len(sink_units)
+        self._log(f"surface: {surface_count} sink unit(s)")
+        flows, legacy = self._enumerate_flows(sink_units)
+        self._log(f"flows: {len(flows)} candidate flow(s); legacy sinks: {len(legacy)}")
 
-        # --- Phase 2: rank ---
-        units = self._rank(units)
+        # --- Phase 2: rank both tracks; cap ---
+        legacy = self._rank(legacy)
+        to_hunt = legacy[: self.cfg.max_hunts]
+        flows = self._rank_flows(flows)
+        if len(flows) > self.cfg.max_flows:
+            self._log(f"flow cap: dropping {len(flows) - self.cfg.max_flows} flow(s) over max_flows={self.cfg.max_flows}")
+        to_flow = flows[: self.cfg.max_flows]
 
-        # --- Phase 3: hunt (cap by max_hunts) ---
-        to_hunt = units[: self.cfg.max_hunts]
-        self._log(f"hunting {len(to_hunt)} / {surface_count} unit(s) (max_hunts={self.cfg.max_hunts})")
+        # --- Phase 3: hunt (legacy single-file + flows) ---
+        self._log(f"hunting {len(to_hunt)} sink(s), {len(to_flow)} flow(s)")
         hunt_pairs = self._run_parallel(self._hunt_agent, to_hunt)
+        flow_hunt_pairs = self._run_parallel(self._hunt_flow_agent, to_flow)
 
-        # --- Phase 4: validate candidates ---
-        candidates = [(unit, hv) for unit, hv in hunt_pairs if hv.get("vulnerable")]
-        self._log(f"validating {len(candidates)} candidate(s)")
-
-        # Build a temporary map keyed on id(unit) for O(1) validate lookup.
-        # We pass the full (unit, hunt_verdict) pair into _validate_agent so the
-        # adversarial validator sees the hunt's claimed evidence/severity.
+        # --- Phase 4: validate candidates (both tracks) ---
+        candidates = [(u, hv) for u, hv in hunt_pairs if hv.get("vulnerable")]
         validate_map: dict[int, dict] = {}
         if candidates:
-            val_pairs = self._run_parallel(self._validate_agent, candidates)
-            for (unit, _hv), vv in val_pairs:
-                validate_map[id(unit)] = vv
+            for (u, _hv), vv in self._run_parallel(self._validate_agent, candidates):
+                validate_map[id(u)] = vv
 
-        # --- Phase 5: assemble + dedup ---
+        flow_candidates = [(f, hv) for f, hv in flow_hunt_pairs if hv.get("vulnerable")]
+        flow_validate_map: dict[int, dict] = {}
+        if flow_candidates:
+            for (f, _hv), vv in self._run_parallel(self._validate_flow_agent, flow_candidates):
+                flow_validate_map[id(f)] = vv
+
+        # --- Phase 5: assemble + dedup (merge both tracks) ---
         confirmed, new = self._assemble_and_dedup(to_hunt, hunt_pairs, validate_map)
+        flow_confirmed, flow_new = self._assemble_flows(to_flow, flow_hunt_pairs, flow_validate_map)
+        confirmed += flow_confirmed
+        new += flow_new
         self._log(f"confirmed={len(confirmed)} new={len(new)}")
 
-        # Persist the baseline so cross-run dedup works: new findings' fingerprints
-        # were .add()-ed in _assemble_and_dedup; without this save() the on-disk
-        # baseline never changes and every run re-reports the same findings as new.
         try:
             self._state.save()
         except OSError as e:
@@ -480,6 +560,7 @@ class Engine:
         report: Report = {
             "surface": surface_count,
             "tested": len(to_hunt),
+            "flows": len(to_flow),
             "confirmed": confirmed,
             "new": new,
             "gate_failed": gate_failed,
